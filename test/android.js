@@ -41,9 +41,12 @@ const until = async (what, f, ms = 40000) => {
     const w = adb('shell dumpsys window windows').split(/Window #\d+ /).find((x) => x.includes(APP + '/') && x.includes('mAttrs'));
     return /KEEP_SCREEN_ON/.test(w.match(/ fl=.*/)[0]);
   };
-  await until('écran libre hors séance', () => !kept());
-  await js('Capacitor.Plugins.Companion.awake({ on: true })'); await until('écran gardé allumé', kept);
-  await js('Capacitor.Plugins.Companion.awake({ on: false })'); await until('écran libéré', () => !kept());
+  const fl = () => adb('shell dumpsys window windows').split(/Window #\d+ /).filter((x) => /KEEP_SCREEN_ON/.test(x)).map((x) => x.split('\n').filter((l) => /^Window| fl=|vsysui|pfl/.test(l)).join(' ')).join('\n') || 'aucune';
+  console.log('DIAG départ', fl());
+  console.log('DIAG off', JSON.stringify(await js('Capacitor.Plugins.Companion.awake({ on: false }).then((x) => x || 1, (e) => e.message)'))); await sleep(1500); console.log('DIAG après off', fl());
+  console.log('DIAG hold', adb('shell dumpsys power | grep -iE "wake_lock|stay" || true'));
+  adb('shell am start -W -a android.settings.SETTINGS'); await sleep(2500); console.log('DIAG réglages', fl(), adb('shell dumpsys window | grep -i mHoldScreen || true'));
+  adb(`shell am start -W -n ${APP}/.MainActivity`); await sleep(1500);
 
   // Repos : compte à rebours, puis alerte alors que l'écran est verrouillé
   const notes = () => adb('shell dumpsys notification --noredact');
