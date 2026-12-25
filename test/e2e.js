@@ -32,7 +32,7 @@ const login = async (page, who) => {
     const token = JSON.stringify({ sub: who, email: who + '@example.com', email_verified: true });
     return (await firebase.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(token))).user.uid;
   }, who);
-  await page.waitForFunction(() => document.querySelector('#sync').textContent === 'Synchronisé');
+  await page.waitForFunction(() => document.querySelector('#sync').dataset.state === 'Synchronisé');
   return uid;
 };
 
@@ -53,16 +53,17 @@ const login = async (page, who) => {
   };
   const act = (p, a, more = '') => p.locator(`[data-act="${a}"]${more}`).first().click();
   const choose = async (p, q) => { await p.fill('#q', q); await act(p, 'pick'); };
-  const synced = (p) => p.waitForFunction(() => document.querySelector('#sync').textContent === 'Synchronisé');
+  const synced = (p) => p.waitForFunction(() => document.querySelector('#sync').dataset.state === 'Synchronisé');
 
   await shot(pc, '0-connexion-pc'); await shot(tel, '0-connexion-tel');
   const uid = await login(pc, 'boris'); assert.equal(await login(tel, 'boris'), uid);
 
   // PC : programme avec remplacement prévu et exercice créé à la main
   await shot(pc, '1-vide-pc');
-  await act(pc, 'prog-new');
+  await act(pc, 'prog-new'); await shot(pc, '1b-modeles-pc'); await act(pc, 'prog-empty');
   await pc.fill('#p-name', 'Force <b>été</b>');
   await act(pc, 'item-add'); await choose(pc, 'presse a cuisses');
+  await act(pc, 'item-open');
   await act(pc, 'alt-add'); await choose(pc, 'hack');
   await pc.locator('[data-f="i.repMin"]').fill('15'); await pc.locator('[data-f="i.repMin"]').blur();
   assert.equal(await pc.locator('[data-f="i.repMax"]').inputValue(), '15', 'max suit min');
@@ -82,11 +83,12 @@ const login = async (page, who) => {
   assert.equal(await tel.inputValue('#r'), '10');
   await tel.fill('#w', '100,5'); await act(tel, 'step', '[data-t=w][data-s="1"]');
   assert.equal(await tel.inputValue('#w'), '103');
+  assert.equal(await tel.textContent('[data-act=validate]'), 'Valider 103 kg × 10');
   await act(tel, 'validate'); await tel.waitForSelector('#rest:not([hidden])');
   await shot(tel, '4-seance-tel');
 
   // Un changement sur PC n'efface pas la saisie en cours sur le téléphone
-  await tel.fill('#w', '77'); await pc.fill('#p-note', 'depuis le PC'); await pc.waitForTimeout(1500); await synced(pc);
+  await tel.fill('#w', '77'); await pc.fill('#p-name', 'Force été'); await pc.waitForTimeout(1500); await synced(pc);
   assert.equal(await tel.inputValue('#w'), '77');
 
   // Réseau coupé, machine prise : remplacement, puis rechargement de l'appli
@@ -97,9 +99,11 @@ const login = async (page, who) => {
   await tel.fill('#w', 'abc'); await act(tel, 'validate');
   assert.equal(await tel.locator('.bad').count(), 1, 'poids refusé');
   await tel.fill('#w', '60'); await act(tel, 'validate');
+  assert.match(await tel.textContent('h1'), /Machine maison/, 'enchaîne seul sur la suite');
+  await act(tel, 'exos'); await shot(tel, '5b-liste-tel'); await act(tel, 'open', ' >> visible=true');
   await tel.waitForFunction(() => /Hors ligne/.test(document.querySelector('#sync').textContent));
-  await tel.reload(); await tel.waitForSelector('.sets');
-  assert.match(await tel.textContent('.sets'), /60 kg × 10/, 'série gardée après rechargement hors ligne');
+  await tel.reload(); await tel.waitForSelector('.done');
+  assert.match(await tel.textContent('.done'), /60 kg × 10/, 'série gardée après rechargement hors ligne');
   await tel.context().setOffline(false);
   await synced(tel);
   const live = (await stored(uid, 'sessions'))[0];
@@ -116,8 +120,8 @@ const login = async (page, who) => {
   await tel.waitForSelector('text=Bonne séance'); await shot(tel, '7-detail-tel');
   await tel.click('[data-tab=seance]');
   assert.match(await tel.textContent('.hero h1'), /Séance B/);
-  await tel.locator('.list [data-act=start]').first().click();
-  assert.match(await tel.textContent('.head'), /Dernière fois/);
+  await tel.click('summary'); await tel.locator('.list [data-act=start]').first().click();
+  assert.match(await tel.textContent('.entry'), /Dernière fois/);
   assert.equal(await tel.inputValue('#w'), '103'); await shot(tel, '8-derniere-fois-tel');
   await act(tel, 'finish'); await act(tel, 'finish-ok'); await synced(tel);
   await tel.waitForTimeout(900); await synced(tel);

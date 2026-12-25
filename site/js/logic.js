@@ -49,6 +49,15 @@
   const newProgram = (name, order) => ({
     id: uid(), name, note: '', order, days: [{ id: uid(), name: 'Séance A', items: [] }],
   });
+  const fromTemplate = (t, order) => ({
+    id: uid(), name: t.name, note: '', order,
+    days: t.days.map((d) => ({ id: uid(), name: d.name, items: d.items.map((i) => ({ ...i, alts: [...i.alts], id: uid() })) })),
+  });
+  // Exercice à ouvrir une fois celui-ci terminé : le suivant pas fini, sinon un oublié plus haut.
+  const nextItem = (items, id) => {
+    const k = items.findIndex((i) => i.id === id);
+    return [...items.slice(k + 1), ...items.slice(0, k)].find((i) => i.sets.length < i.target) || null;
+  };
   const toSessionItem = (it) => ({
     id: uid(), planned: it.exId, exId: it.exId, target: it.sets, repMin: it.repMin, repMax: it.repMax,
     rest: it.rest, note: it.note, alts: [...it.alts], sets: [],
@@ -105,6 +114,6 @@
   };
 
   const api = { uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, prefill,
-    newItem, newProgram, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
+    newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

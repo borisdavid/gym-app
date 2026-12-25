@@ -1,6 +1,6 @@
 // Écrans et actions. Chaque bouton porte data-act, chaque champ data-f.
 {
-  const L = GymLogic, S = GymStore, C = GymCloud, { MUSCLES, CATALOG } = GymCatalog, D = S.data;
+  const L = GymLogic, S = GymStore, C = GymCloud, { MUSCLES, CATALOG, TEMPLATES } = GymCatalog, D = S.data;
   const { esc, fmt } = L;
   const $ = (q, el = document) => el.querySelector(q);
   const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast'), restEl = $('#rest');
@@ -49,10 +49,9 @@
   const viewHome = () => {
     const next = L.nextDay(D.programs, D.sessions), progs = L.sortPrograms(D.programs);
     if (!next) {
-      return `<section class="hero"><div class="wrap"><h1>Prépare ta première séance</h1>${barbell(6)}
-        <p class="soft">Crée un programme avec tes exercices, tes séries et tes temps de repos. Tu n'auras plus qu'à noter reps et poids à la salle.</p>
-        <div class="row gap"><button class="big" data-act="prog-new">Créer un programme</button></div></div></section>
-        <div class="wrap gap"><button data-act="start-free">Démarrer une séance libre</button></div>`;
+      return `<section class="hero"><div class="wrap"><h1>Prêt pour ta première séance ?</h1>${barbell(6)}
+        <p class="soft">Choisis un programme tout prêt ou compose le tien. Tu pourras tout changer ensuite.</p>
+        <div class="row gap"><button class="big" data-act="prog-new">Choisir un programme</button></div></div></section>`;
     }
     const lastOf = (d) => L.done(D.sessions).find((s) => s.dayId === d.id);
     const last = lastOf(next.day);
@@ -61,76 +60,70 @@
       <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>
       <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${i.sets} × ${reps(i)}</span></li>`).join('')}</ul>
       ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
-      <div class="wrap gap"><h2>Choisir une autre séance</h2><div class="list">
+      <details class="wrap gap"><summary>Faire une autre séance</summary><div class="list">
       ${progs.flatMap((p) => p.days.filter((d) => d.items.length && d.id !== next.day.id).map((d) => {
         const l = lastOf(d);
         return `<div><div class="grow"><b>${esc(d.name)}</b><div class="soft sm">${esc(p.name)}${l ? ', faite ' + ago(l.startedAt) : ''}</div></div>
           <button data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Démarrer</button></div>`;
       })).join('')}
       <div><div class="grow"><b>Séance libre</b><div class="soft sm">Tu ajoutes les exercices au fur et à mesure</div></div>
-        <button data-act="start-free">Démarrer</button></div></div></div>`;
+        <button data-act="start-free">Démarrer</button></div></div></details>`;
   };
 
   const current = (s) => s.items.find((i) => i.id === ui.open) ||
     s.items.find((i) => i.sets.length < i.target) || s.items[s.items.length - 1];
 
+  const exoList = (s, it) => s.items.map((i) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
+    aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`).join('') +
+    '<button data-act="live-add">Ajouter un exercice</button>';
+
   const viewLive = (s) => {
     const it = current(s);
-    const n = s.items.reduce((a, i) => a + i.sets.length, 0);
-    return `<div class="wrap live"><div class="wide row"><div class="grow"><h1>${esc(s.name)}</h1>
-        <p class="soft"><span id="elapsed"></span>, ${plural(n, 'série')}</p></div>
+    return `<div class="wrap live"><div class="wide row"><p class="grow"><b>${esc(s.name)}</b> <span class="soft" id="elapsed"></span></p>
         <button data-act="finish">Terminer</button></div>
-      <nav class="exos" aria-label="Exercices">${s.items.map((i) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
-        aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`).join('')}
-        <button data-act="live-add">Ajouter un exercice</button></nav>
-      ${it ? panel(s, it) : '<p class="empty soft">Ajoute ton premier exercice pour commencer.</p>'}</div>`;
+      <nav class="exos" aria-label="Exercices">${exoList(s, it)}</nav>
+      ${it ? panel(s, it) : '<section><h1>Par quoi commences-tu ?</h1><button class="pri big gap" data-act="live-add">Choisir un exercice</button></section>'}</div>`;
   };
 
+  // Une seule décision à l'écran : la série en cours, déjà préremplie.
   const panel = (s, it) => {
     const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s);
-    const editing = ui.edit != null && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
-    const full = it.sets.length >= it.target && editing < 0 && !(ui.extra === it.id);
-    const next = s.items.find((i) => i !== it && i.sets.length < i.target);
-    let same = 0;
-    const lines = it.sets.map((t, k) => {
-      const ref = t.x === it.exId ? last && last.sets[same++] : null;
-      if (k === editing) return entry(s, it, k);
-      return `<div class="set"><b>${k + 1}</b><span class="v">${esc(L.fmtSet(t))}${t.x !== it.exId ? `<span class="soft sm" style="display:block">${esc(exo(t.x).name)}</span>` : ''}</span>
-        <span class="soft">${ref ? esc(L.fmtSet(ref)) : ''}</span>
-        <button class="ico" data-act="set-edit" data-k="${k}" aria-label="Corriger la série ${k + 1}">✎</button></div>`;
-    });
-    if (editing < 0 && !full) lines.push(entry(s, it, -1));
-    for (let k = it.sets.length + 1; k < it.target; k++) {
-      const ref = last && last.sets[same + k - it.sets.length];
-      lines.push(`<div class="set soft"><b>${k + 1}</b><span></span><span>${ref ? esc(L.fmtSet(ref)) : ''}</span></div>`);
-    }
-    return `<section><div class="row"><div class="grow"><h2>${esc(e.name)}</h2>
-        <p class="soft">${esc(e.muscles.join(', '))}</p></div>
-        <button data-act="swap">Remplacer</button></div>
-      ${it.exId !== it.planned ? `<p class="sm soft">À la place de : ${esc(exo(it.planned).name)}</p>` : ''}
-      <p class="target">${plural(it.target, 'série')} de ${reps(it)}, repos ${L.fmtRest(it.rest)}</p>
-      ${it.note ? `<p>${esc(it.note)}</p>` : ''}
-      <div class="sets" style="margin-top:12px"><div class="set head"><span></span><span>Aujourd'hui</span><span>${last ? 'Dernière fois, ' + ago(last.at) : 'Première fois'}</span></div>
-      ${lines.join('')}</div>
-      ${full ? `<div class="stack" style="margin-top:16px">${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>`
-        : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
-        <button data-act="extra">Ajouter une série</button></div>` : ''}
-      ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer cet exercice de la séance</button>'}</section>`;
+    const editing = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
+    const full = it.sets.length >= it.target && editing < 0 && ui.extra !== it.id;
+    const next = L.nextItem(s.items, it.id);
+    return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
+      <h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
+      ${it.sets.length ? `<div class="tags done" aria-label="Séries faites, touche pour corriger">${it.sets.map((t, k) =>
+        `<button data-act="set-edit" data-k="${k}" aria-pressed="${k === editing}" aria-label="Corriger la série ${k + 1}, ${esc(L.fmtSet(t))}">${t.x !== it.exId ? esc(exo(t.x).name) + ' : ' : ''}${esc(L.fmtSet(t))}</button>`).join('')}</div>` : ''}
+      ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
+        ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
+        <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
+      ${full || editing >= 0 ? '' : `<div class="row"><button class="txt" data-act="swap">Machine prise ? Remplacer</button>
+        ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}</div>`}</section>`;
+  };
+
+  const sayDraft = () => {
+    const w = L.parseNum(ui.draft.w), r = ui.draft.r;
+    return w ? `Valider ${fmt(w)} kg × ${r}` : `Valider ${r} reps sans poids`;
   };
 
   // Saisie d'une série. k < 0 : nouvelle série, sinon correction de la série k.
-  const entry = (s, it, k) => {
+  const entry = (s, it, k, last) => {
     const key = [s.id, it.id, it.exId, k, k < 0 ? it.sets.length : ''].join(':');
     if (!ui.draft || ui.draft.key !== key) {
-      const v = k < 0 ? L.prefill(it, L.lastPerf(D.sessions, it.exId, s)) : it.sets[k];
+      const v = k < 0 ? L.prefill(it, last) : it.sets[k];
       ui.draft = { key, w: fmt(v.w), r: fmt(v.r) };
     }
-    const f = (id, label, val) => `<div class="step"><label for="${id}">${label}</label>
-      <input id="${id}" data-f="draft" inputmode="${id === 'w' ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(val)}" ${id === 'w' ? 'placeholder="0"' : ''} style="grid-column:1/-1">
-      <button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button><button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
-    return `<div class="entry"><h3>${k < 0 ? 'Série ' + (it.sets.length + 1) : 'Corriger la série ' + (k + 1)}</h3>
-      <div class="steps">${f('w', 'Poids en kg', ui.draft.w)}${f('r', 'Répétitions', ui.draft.r)}</div>
-      <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? 'Valider la série' : 'Enregistrer'}</button>
+    const n = it.sets.filter((x) => x.x === it.exId).length;
+    const ref = last && last.sets[n];
+    const f = (id, label, val) => `<label for="${id}">${label}</label><div class="step"><button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button>
+      <input id="${id}" data-f="draft" inputmode="${id === 'w' ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(val)}" ${id === 'w' ? 'placeholder="0"' : ''}>
+      <button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
+    return `<div class="entry"><div class="row"><h2 class="grow">${k < 0 ? `Série ${it.sets.length + 1}${it.sets.length < it.target ? ' sur ' + it.target : ''}` : 'Corriger la série ' + (k + 1)}</h2>
+        <span class="target">Vise ${reps(it)}</span></div>
+      ${k >= 0 ? '' : `<p class="soft">${ref ? 'Dernière fois : ' + esc(L.fmtSet(ref)) : last || it.sets.length ? '' : `Première fois : prends un poids que tu peux soulever ${it.repMin === it.repMax ? it.repMin : it.repMin + ' à ' + it.repMax} fois.`}</p>`}
+      ${f('w', 'Poids en kg', ui.draft.w)}${f('r', 'Répétitions', ui.draft.r)}
+      <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? esc(sayDraft()) : 'Enregistrer'}</button>
       ${k < 0 ? '' : `<div class="row" style="margin-top:8px"><button class="txt" data-act="set-del" data-k="${k}">Supprimer la série</button><button class="txt" data-act="set-cancel">Fermer</button></div>`}</div>`;
   };
 
@@ -140,35 +133,43 @@
       <button class="pri" data-act="prog-new">Nouveau programme</button></div>
       ${progs.length ? `<div class="list">${progs.map((p) => `<div><a class="grow" href="#programme-${esc(p.id)}" style="text-decoration:none"><h3>${esc(p.name || 'Sans nom')}</h3>
         <span class="soft">${p.days.map((d) => `${esc(d.name || 'Séance')} (${plural(d.items.length, 'exercice')})`).join(', ')}</span></a>
-        <a class="btn" href="#programme-${esc(p.id)}">Modifier</a><button data-act="prog-copy" data-p="${esc(p.id)}">Dupliquer</button></div>`).join('')}</div>`
+        <a class="btn" href="#programme-${esc(p.id)}">Modifier</a></div>`).join('')}</div>`
       : '<p class="empty soft">Aucun programme pour le moment. Un programme regroupe une ou plusieurs séances, par exemple Haut du corps et Jambes.</p>'}</div>`;
   };
 
   const viewProgram = (p) => `<div class="wrap" style="padding-top:20px"><a href="#programmes" class="soft">Tous les programmes</a>
     <div class="stack" style="margin-top:12px"><label>Nom du programme<input class="name" id="p-name" data-f="p.name" value="${esc(p.name)}"></label>
-    <label>Commentaire<textarea id="p-note" data-f="p.note" rows="2">${esc(p.note)}</textarea></label></div>
+    <details ${p.note ? 'open' : ''}><summary>Commentaire</summary><textarea id="p-note" data-f="p.note" rows="2" aria-label="Commentaire du programme">${esc(p.note)}</textarea></details></div>
     ${p.days.map((d, di) => `<section class="day" data-d="${di}"><div class="row"><label class="grow">Nom de la séance<input class="name" id="d-${d.id}" data-f="d.name" value="${esc(d.name)}"></label>
-      <button class="ico" data-act="day-up" ${di ? '' : 'disabled'} aria-label="Monter la séance">↑</button>
+      ${di ? '<button class="ico" data-act="day-up" aria-label="Monter la séance">↑</button>' : ''}
       ${p.days.length > 1 ? '<button class="ico" data-act="day-del" aria-label="Supprimer la séance">×</button>' : ''}</div>
       <div style="margin-top:14px">${d.items.map((i, ii) => item(d, i, ii)).join('')}</div>
       <button data-act="item-add">Ajouter un exercice</button></section>`).join('')}
     <div class="row gap"><button data-act="day-add">Ajouter une séance</button><span class="grow"></span>
+      <button class="txt" data-act="prog-copy" data-p="${esc(p.id)}">Dupliquer</button>
       <button class="txt" data-act="prog-del">Supprimer le programme</button></div>
     <p class="soft sm" style="margin-top:12px">Tout est enregistré au fur et à mesure.</p></div>`;
 
+  // Une ligne par exercice ; les réglages n'apparaissent que pour celui qu'on touche.
   const item = (d, i, ii) => {
-    const n = (f, label, v) => `<label>${label}<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${v}"></label>`;
-    return `<div class="item stack" data-i="${ii}"><div class="row"><div class="grow"><h3>${esc(exo(i.exId).name)}</h3>
-      <span class="soft">${esc(muscles(i.exId)) || 'Muscles non précisés'}</span></div>
-      <button class="ico" data-act="item-up" ${ii ? '' : 'disabled'} aria-label="Monter">↑</button>
-      <button class="ico" data-act="item-down" ${ii < d.items.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button>
-      <button class="ico" data-act="item-del" aria-label="Retirer">×</button></div>
-      <div class="nums">${n('sets', 'Séries', i.sets)}${n('repMin', 'Reps min', i.repMin)}${n('repMax', 'Reps max', i.repMax)}${n('rest', 'Repos (s)', i.rest)}</div>
-      <label>Commentaire<textarea id="note-${i.id}" data-f="i.note" rows="1" placeholder="Réglage du siège, tempo, prise">${esc(i.note)}</textarea></label>
-      <div><span class="soft sm">Remplacements si la machine est prise</span><div class="tags" style="margin-top:4px">
+    const open = ui.item === i.id;
+    const head = `<button class="line" data-act="item-open" data-x="${i.id}" aria-expanded="${open}"><b>${esc(exo(i.exId).name)}</b>
+      <span>${i.sets} × ${reps(i)}, repos ${L.fmtRest(i.rest)}</span></button>`;
+    if (!open) return `<div class="item" data-i="${ii}">${head}</div>`;
+    const n = (f, label) => `<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${i[f]}" aria-label="${label}">`;
+    const rests = [...new Set([0, 30, 45, 60, 90, 120, 150, 180, 240, 300, i.rest])].sort((a, b) => a - b);
+    return `<div class="item open stack" data-i="${ii}">${head}
+      <p class="soft sm">${esc(muscles(i.exId))}</p>
+      <div class="nums"><label>Séries${n('sets', 'Séries')}</label><div><span class="soft sm">Reps visées</span><div class="range">${n('repMin', 'Reps minimum')}<span>à</span>${n('repMax', 'Reps maximum')}</div></div>
+        <label>Repos<select id="rest-${i.id}" data-f="i.rest">${rests.map((r) => `<option value="${r}" ${r === i.rest ? 'selected' : ''}>${r ? L.fmtRest(r) : 'Aucun'}</option>`).join('')}</select></label></div>
+      <label>Commentaire<textarea id="note-${i.id}" data-f="i.note" rows="1" placeholder="Réglage du siège, prise">${esc(i.note)}</textarea></label>
+      <div><span class="soft sm">Si la machine est prise</span><div class="tags" style="margin-top:4px">
         ${i.alts.map((a, k) => `<button data-act="alt-del" data-k="${k}" aria-label="Retirer ${esc(exo(a).name)}">${esc(exo(a).name)} ×</button>`).join('')}
         <button data-act="alt-add">Ajouter</button></div></div>
-      <div class="row"><button data-act="item-change">Changer d'exercice</button><button data-act="exo-edit" data-x="${esc(i.exId)}">Nom et muscles</button></div></div>`;
+      <div class="row"><button data-act="item-change">Changer</button><button data-act="exo-edit" data-x="${esc(i.exId)}">Nom et muscles</button>
+        <button class="ico" data-act="item-up" ${ii ? '' : 'disabled'} aria-label="Monter">↑</button>
+        <button class="ico" data-act="item-down" ${ii < d.items.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button>
+        <button class="txt" data-act="item-del">Retirer</button></div></div>`;
   };
 
   const viewHistory = () => {
@@ -213,15 +214,8 @@
     else if (r.startsWith('seance-') && D.sessions[r.slice(7)] && D.sessions[r.slice(7)].status === 'done') { html = viewSession(D.sessions[r.slice(7)]); tab = 'historique'; }
     else if (r === 'historique') { html = viewHistory(); tab = 'historique'; }
     else html = live ? viewLive(live) : viewHome();
-    const strip = $('.exos'), x = strip ? strip.scrollLeft : 0;
     main.innerHTML = html;
     if (shown !== r) { scrollTo(0, 0); shown = r; }
-    const now = $('.exos');
-    if (now) {
-      now.scrollLeft = x;
-      const c = $('[aria-current]', now);
-      if (c && (c.offsetLeft < x || c.offsetLeft + c.offsetWidth > x + now.clientWidth)) now.scrollLeft = c.offsetLeft - now.offsetLeft;
-    }
     for (const a of document.querySelectorAll('#tabs a')) a.toggleAttribute('aria-current', a.dataset.tab === tab);
     saveUi(); tick();
   };
@@ -230,7 +224,7 @@
   const remote = () => { if (typing()) later = true; else render(); };
   main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); }, 300));
 
-  let undoFn = null, toastT = 0;
+  let syncText = '', undoFn = null, toastT = 0;
   const toast = (msg, undo) => {
     $('span', toastEl).textContent = msg; undoFn = undo || null;
     $('button', toastEl).hidden = !undo; toastEl.hidden = false;
@@ -287,7 +281,8 @@
     const left = Math.ceil((r.end - Date.now()) / 1000), over = left <= 0;
     if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5) beep(); }
     restEl.classList.toggle('over', over);
-    $('.lbl', restEl).textContent = over ? 'Repos terminé' : 'Repos';
+    const it = current(live);
+    $('.lbl', restEl).textContent = (over ? 'C’est reparti' : 'Repos') + (it ? ' : ' + exo(it.exId).name : '');
     $('b', restEl).textContent = over ? '' : L.clock(left);
     $('.bar i', restEl).style.width = Math.max(0, Math.min(100, (left / r.total) * 100)) + '%';
     $('[data-act=rest-stop]', restEl).textContent = over ? 'OK' : 'Passer';
@@ -315,6 +310,7 @@
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
+  const relabel = () => { const b = $('[data-act=validate]'); if (b && +b.dataset.k < 0) b.textContent = sayDraft(); };
   const acts = {
     'login': async (b) => {
       b.disabled = true;
@@ -326,7 +322,7 @@
       }
     },
     'account': () => openSheet(`<div class="row"><h2 class="grow">Mon compte</h2><button data-act="close">Fermer</button></div>
-      <p style="margin-top:8px">${esc(me.email || me.displayName || '')}</p><p class="soft">${esc($('#sync').textContent)}</p>
+      <p style="margin-top:8px">${esc(me.email || me.displayName || '')}</p><p class="soft">${esc(syncText)}</p>
       <div class="stack" style="margin-top:16px"><h3>Sauvegarde</h3><p class="soft sm">Un fichier avec tous tes programmes et toutes tes séances. L'importer ajoute ce qui manque, sans rien effacer.</p>
       <div class="row"><button data-act="export">Exporter</button><label class="btn" style="color:var(--ink);font-size:16px">Importer<input type="file" id="import" accept=".json,application/json" hidden></label></div>
       <button class="txt" data-act="logout">Se déconnecter</button></div>`),
@@ -341,13 +337,14 @@
     },
     'start': (b) => { const p = D.programs[b.dataset.p]; begin(p, p.days.find((d) => d.id === b.dataset.d)); },
     'start-free': () => begin(null, null),
-    'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; render(); },
+    'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; if (sheet.open) sheet.close(); render(); scrollTo(0, 0); },
+    'exos': () => { const s = L.active(D.sessions); openSheet(`<div class="row"><h2 class="grow">${esc(s.name)}</h2><button data-act="close">Fermer</button></div><div class="exolist">${exoList(s, current(s))}</div>`); },
     'extra': () => { ui.extra = current(L.active(D.sessions)).id; render(); },
     'step': (b) => {
       const inp = $('#' + b.dataset.t), s = L.active(D.sessions), e = exo(current(s).exId);
       const inc = b.dataset.t === 'w' ? e.step || 2.5 : 1;
       inp.value = fmt(Math.max(0, (L.parseNum(inp.value) || 0) + inc * +b.dataset.s));
-      inp.classList.remove('bad'); ui.draft[b.dataset.t] = inp.value; saveUi();
+      inp.classList.remove('bad'); ui.draft[b.dataset.t] = inp.value; saveUi(); relabel();
     },
     'validate': (b) => {
       const wi = $('#w'), ri = $('#r');
@@ -356,14 +353,22 @@
       wi.classList.toggle('bad', w == null); ri.classList.toggle('bad', !okR);
       if (w == null || !okR) return toast(w == null ? 'Le poids doit être un nombre, par exemple 62,5.' : 'Indique un nombre entier de répétitions.');
       const k = +b.dataset.k, s = L.active(D.sessions), it = current(s);
+      ui.open = it.id;
+      // Dernière série prévue : on enchaîne seul sur l'exercice suivant.
+      const last = k < 0 && it.sets.length + 1 >= it.target;
+      const next = last ? L.nextItem(s.items, it.id) : null;
+      const pause = it.rest && (!last || next);
       if (k < 0) {
         try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
-        ui.rest = it.rest ? { s: s.id, end: Date.now() + it.rest * 1000, total: it.rest } : null;
-        ui.open = it.id;
+        ui.rest = pause ? { s: s.id, end: Date.now() + it.rest * 1000, total: it.rest } : null;
       }
       ui.edit = null; ui.extra = null; ui.draft = null;
       if (document.activeElement) document.activeElement.blur();
       editLive((i) => { if (k < 0) i.sets.push({ x: i.exId, w, r, at: Date.now() }); else Object.assign(i.sets[k], { w, r }); });
+      if (next) {
+        ui.open = next.id; render(); scrollTo(0, 0);
+        toast(exo(it.exId).name + ' : terminé.', () => { ui.open = it.id; ui.rest = null; ui.draft = null; S.put('sessions', copy(s)); render(); });
+      }
     },
     'set-edit': (b) => { ui.edit = { i: current(L.active(D.sessions)).id, k: +b.dataset.k }; render(); },
     'set-cancel': () => { ui.edit = null; render(); },
@@ -378,6 +383,7 @@
         editLive((i) => { i.exId = x; }); toast('Remplacé par ' + exo(x).name + '.', () => { ui.draft = null; editLive((i) => { i.exId = it.exId; }); });
       });
     },
+    'item-open': (b) => { ui.item = ui.item === b.dataset.x ? null : b.dataset.x; render(); },
     'live-add': () => pick('Ajouter un exercice', {}, (x) => {
       const i = L.toSessionItem(L.newItem(x)); ui.open = i.id; ui.edit = null;
       change('sessions', L.active(D.sessions), (c) => c.items.push(i));
@@ -406,7 +412,17 @@
     'sess-del': (b) => { const s = D.sessions[b.dataset.s]; S.del('sessions', s.id); location.hash = 'historique'; toast('Séance supprimée.', restore('sessions', s)); },
     'more': () => { ui.more = (ui.more || 60) + 60; render(); },
 
-    'prog-new': () => { const p = L.newProgram('Mon programme', Date.now()); S.put('programs', p); location.hash = 'programme-' + p.id; },
+    'prog-new': () => openSheet(`<div class="row"><h2 class="grow">Quel rythme te convient ?</h2><button data-act="close">Fermer</button></div>
+      ${TEMPLATES.map((t) => `<button class="pick" data-act="prog-tpl" data-t="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.when)}</span></button>`).join('')}
+      <button class="pick" data-act="prog-empty"><b>Composer le mien</b><span>Partir d'une page vide</span></button>`),
+    'prog-tpl': (b) => {
+      const p = L.fromTemplate(TEMPLATES.find((t) => t.id === b.dataset.t), Date.now());
+      for (const d of p.days) for (const i of d.items) { keep(i.exId); i.alts.forEach(keep); }
+      const first = !Object.keys(D.programs).length;
+      S.put('programs', p); sheet.close();
+      if (first) { location.hash = 'seance'; render(); toast('Ton programme est prêt.'); } else location.hash = 'programme-' + p.id;
+    },
+    'prog-empty': () => { const p = L.newProgram('Mon programme', Date.now()); S.put('programs', p); sheet.close(); location.hash = 'programme-' + p.id; },
     'prog-copy': (b) => {
       const p = copy(D.programs[b.dataset.p]);
       Object.assign(p, { id: L.uid(), name: p.name + ' (copie)', order: Date.now() });
@@ -454,7 +470,7 @@
   document.addEventListener('input', (e) => {
     const el = e.target, f = el.dataset.f;
     if (f === 'q') return found();
-    if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); return saveUi(); }
+    if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); relabel(); return saveUi(); }
     if (!f || !prog()) return;
     const [k, name] = f.split('.'), { d, i } = at(el), lim = LIMITS[name];
     let v = el.value;
@@ -487,16 +503,19 @@
   addEventListener('hashchange', render);
 
   const status = ({ state, pending, durable }) => {
+    const el = $('#sync'), calm = state === 'ok' || state === 'loading';
     const n = pending ? plural(pending, 'modification') + ' à envoyer' : '';
-    $('#sync').textContent = state === 'refused' ? 'Synchro refusée' + (n ? ', ' + n : '')
+    syncText = state === 'refused' ? 'Synchro refusée' + (n ? ', ' + n : '')
       : state === 'offline' ? 'Hors ligne' + (n ? ', ' + n : '') + (durable ? '' : ', garde la page ouverte')
         : state === 'loading' ? 'Connexion…' : n ? 'Envoi…' : 'Synchronisé';
+    el.textContent = calm ? '' : state === 'refused' ? 'Synchro refusée' : 'Hors ligne'; el.dataset.state = syncText;
+    $('#account').setAttribute('aria-label', 'Mon compte, ' + syncText);
   };
   C.watch((user) => {
     known = true;
     if (me) { if (!user || user.uid !== me.uid) location.reload(); return; }
     if (user) {
-      me = user; UI = 'muscu.ui.' + user.uid;
+      me = user; $('#who').textContent = (user.displayName || user.email || '?')[0].toUpperCase(); UI = 'muscu.ui.' + user.uid;
       try { Object.assign(ui, JSON.parse(localStorage.getItem(UI))); } catch { /* sans stockage */ }
       S.init({ key: 'muscu.v1.' + user.uid, connect: () => C.open(user.uid), change: remote, status });
     }

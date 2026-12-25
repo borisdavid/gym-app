@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../site/js/logic.js');
-const { CATALOG, MUSCLES } = require('../site/js/catalog.js');
+const { CATALOG, MUSCLES, TEMPLATES } = require('../site/js/catalog.js');
 
 const sess = (id, at, items, extra) => ({ id, status: 'done', startedAt: at, items, ...extra });
 const set = (x, w, r) => ({ x, w, r });
@@ -65,4 +65,22 @@ test('fusion : le plus récent gagne, rien en attente ne se perd', () => {
 test('catalogue : ids uniques et muscles connus', () => {
   assert.equal(new Set(CATALOG.map((c) => c.id)).size, CATALOG.length);
   for (const c of CATALOG) for (const m of c.muscles) assert.ok(MUSCLES.includes(m), m);
+});
+
+test('modèles : chaque exercice et remplacement existe au catalogue', () => {
+  const ids = new Set(CATALOG.map((c) => c.id));
+  for (const t of TEMPLATES) for (const d of t.days) for (const i of d.items) {
+    for (const x of [i.exId, ...i.alts]) assert.ok(ids.has(x), x);
+    assert.ok(!i.alts.includes(i.exId) && i.repMin <= i.repMax);
+  }
+  const a = L.fromTemplate(TEMPLATES[0], 1), b = L.fromTemplate(TEMPLATES[0], 2);
+  a.days[0].items[0].alts.push('x');
+  assert.ok(!b.days[0].items[0].alts.includes('x') && a.days[0].id !== b.days[0].id);
+});
+
+test("exercice suivant : d'abord après, puis un oublié, sinon rien", () => {
+  const it = (id, n) => ({ id, target: 1, sets: Array(n).fill({}) });
+  assert.equal(L.nextItem([it('a', 0), it('b', 0), it('c', 0)], 'b').id, 'c');
+  assert.equal(L.nextItem([it('a', 0), it('b', 0), it('c', 1)], 'b').id, 'a');
+  assert.equal(L.nextItem([it('a', 1), it('b', 0)], 'b'), null);
 });

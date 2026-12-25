@@ -34,6 +34,33 @@
   const slug = (s) => 'c-' + s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const CATALOG = LIST.map(([name, ...muscles]) => ({ id: slug(name), name, muscles, step: 2.5 }));
-  const api = { MUSCLES, CATALOG };
+
+  // Programmes prêts à l'emploi : [exercice, séries, reps min, reps max, repos (s), remplacements].
+  const T1 = ['Presse à cuisses', 3, 8, 12, 120, ['Hack squat', 'Squat gobelet']],
+    T2 = ['Développé couché machine', 3, 8, 12, 120, ['Développé couché haltères', 'Pompes']],
+    T3 = ['Tirage vertical', 3, 8, 12, 120, ['Tirage vertical prise serrée', 'Tractions pronation']],
+    T4 = ['Leg curl assis', 3, 10, 15, 90, ['Leg curl allongé', 'Soulevé de terre roumain']],
+    T5 = ['Rowing machine', 3, 8, 12, 120, ['Tirage horizontal poulie', 'Rowing haltère']],
+    T6 = ['Développé épaules machine', 3, 8, 12, 120, ['Développé épaules haltères']],
+    T7 = ['Élévations latérales haltères', 3, 12, 15, 60, ['Élévations latérales poulie', 'Élévations latérales machine']],
+    T8 = ['Curl haltères', 3, 10, 12, 60, ['Curl poulie', 'Curl machine']],
+    T9 = ['Extension triceps corde', 3, 10, 12, 60, ['Extension triceps poulie']],
+    T10 = ['Leg extension', 3, 10, 15, 90, ['Fentes haltères']],
+    T11 = ['Mollets debout', 3, 10, 15, 60, ['Mollets assis', 'Mollets à la presse']],
+    T12 = ['Crunch poulie', 3, 10, 15, 60, ['Crunch', 'Relevé de jambes']],
+    T13 = ['Développé incliné haltères', 3, 8, 12, 120, ['Développé incliné barre']],
+    T14 = ['Hip thrust', 3, 8, 12, 120, ['Soulevé de terre roumain']],
+    T15 = ['Oiseau machine', 3, 12, 15, 60, ['Oiseau haltères', 'Face pull']];
+  const TEMPLATES = [
+    { id: 'full', name: 'Corps entier', when: '1 à 3 fois par semaine', days: [
+      ['Corps entier A', [T1, T2, T3, T4, T7, T12]], ['Corps entier B', [T14, T13, T5, T10, T8, T9]]] },
+    { id: 'half', name: 'Haut et bas du corps', when: '2 à 4 fois par semaine', days: [
+      ['Haut du corps', [T2, T3, T6, T5, T8, T9]], ['Bas du corps', [T1, T4, T14, T10, T11, T12]]] },
+    { id: 'ppl', name: 'Pousser, tirer, jambes', when: '3 à 6 fois par semaine', days: [
+      ['Pousser', [T2, T13, T6, T7, T9]], ['Tirer', [T3, T5, T15, T8]], ['Jambes', [T1, T4, T10, T14, T11]]] },
+  ].map((t) => ({ ...t, days: t.days.map(([name, items]) => ({ name, items: items.map(([ex, sets, repMin, repMax, rest, alts]) =>
+    ({ exId: slug(ex), sets, repMin, repMax, rest, note: '', alts: alts.map(slug) })) })) }));
+
+  const api = { MUSCLES, CATALOG, TEMPLATES };
   if (typeof module !== 'undefined') module.exports = api; else root.GymCatalog = api;
 })(this);
