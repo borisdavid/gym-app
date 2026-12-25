@@ -159,8 +159,8 @@ const login = async (page, who) => {
   await shot(apk, '10-accueil-apk'); await act(apk, 'start'); await apk.fill('#w', '40'); await act(apk, 'validate');
   await apk.waitForTimeout(700);
   let calls = await apk.evaluate(() => window.calls.splice(0));
-  assert.deepEqual(calls.map((c) => c[0]), ['askNotifications', 'awake', 'rest']);
-  assert.equal(calls[2][1].text, 'Presse à cuisses, série 2 sur 3 : 40 kg × 8');
+  assert.deepEqual(calls.map((c) => c[0]), ['awake', 'askNotifications', 'awake', 'rest']);
+  assert.equal(calls[3][1].text, 'Presse à cuisses, série 2 sur 3 : 40 kg × 8');
   await act(apk, 'rest-stop'); await act(apk, 'finish'); await apk.evaluate(() => window.back());
   assert.equal(await apk.evaluate(() => document.querySelector('#sheet').open), false, 'retour ferme la fenêtre');
   await apk.evaluate(() => window.back()); await act(apk, 'finish'); await act(apk, 'finish-ok'); await apk.waitForTimeout(400);

@@ -229,7 +229,7 @@
   const toast = (msg, undo) => {
     $('span', toastEl).textContent = msg; undoFn = undo || null;
     $('button', toastEl).hidden = !undo; toastEl.hidden = false;
-    clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, 7000);
+    clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, undo ? 7000 : 3000);
   };
 
   /* ---------- fenêtres ---------- */

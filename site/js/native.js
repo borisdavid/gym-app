@@ -5,7 +5,7 @@
   const P = on ? cap.Plugins : {};
   const RELEASES = 'https://api.github.com/repos/borisdavid/gym-app/releases/latest';
   const call = (name, args) => { if (on) P.Companion[name](args || {}).catch(() => {}); };
-  let rest = '', awake = false;
+  let rest = '', awake = null;
 
   // Appelé à chaque instant : n'agit que si quelque chose a changé.
   // want : { end, title, text } pendant un repos, sinon null.

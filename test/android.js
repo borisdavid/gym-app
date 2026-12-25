@@ -41,8 +41,7 @@ const until = async (what, f, ms = 40000) => {
     const w = adb('shell dumpsys window windows').split(/Window #\d+ /).find((x) => x.includes(APP + '/') && x.includes('mAttrs'));
     return /KEEP_SCREEN_ON/.test(w.match(/ fl=.*/)[0]);
   };
-  console.log(adb('shell dumpsys window windows').split('\n').filter((l) => /mHoldScreen| fl=/.test(l)).join('\n'));
-  assert.equal(kept(), false);
+  await until('écran libre hors séance', () => !kept());
   await js('Capacitor.Plugins.Companion.awake({ on: true })'); await until('écran gardé allumé', kept);
   await js('Capacitor.Plugins.Companion.awake({ on: false })'); await until('écran libéré', () => !kept());
 
