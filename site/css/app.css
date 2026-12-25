@@ -83,6 +83,14 @@ label>input,label>textarea,label>select{margin-top:4px}
 .step button{font-size:30px;padding:0}
 .bad{border-color:var(--redtext)!important;outline:2px solid var(--redtext)}
 
+/* équipe */
+.mates{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:8px;width:100%;text-align:left;padding:10px 12px;background:var(--panel);border-color:transparent}
+.mate{display:flex;gap:10px;align-items:center;width:100%}
+.mate>span{font-weight:400}.mate>span:not(.plates){flex:1}
+.mate .plates{margin:0;flex:none}
+.code{font:700 44px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.12em;text-align:center;text-transform:uppercase;margin:12px 0}
+.hero .join{background:none;border-color:transparent;color:#fff;text-decoration:underline;width:100%;margin-top:8px}
+
 /* programme */
 .item{border-top:1px solid var(--line)}
 .item.open{padding-bottom:18px}

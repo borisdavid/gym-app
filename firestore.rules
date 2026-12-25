@@ -14,5 +14,23 @@ service cloud.firestore {
       // Un envoi retardé n'écrase jamais une modification plus récente.
       allow update: if own() && valid() && request.resource.data.updatedAt >= resource.data.updatedAt;
     }
+    // Séance en équipe : le code d'invitation ouvre la séance pendant 12 heures, jamais les carnets.
+    match /teams/{code} {
+      function me() { return request.auth.uid; }
+      function open() { return request.time < resource.data.createdAt + duration.value(12, 'h'); }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      allow get: if request.auth != null && (resource == null || me() in resource.data.members || open());
+      allow create: if request.auth != null && code.matches('[A-Z2-9]{6}')
+        && request.resource.data.id == code
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.members.keys().hasOnly([me()]);
+      // Chacun n'écrit que ses propres séries ; la liste des exercices est commune aux membres.
+      allow update: if request.auth != null && (me() in resource.data.members || open())
+        && changed().hasOnly(['plan', 'exos', 'members'])
+        && (me() in request.resource.data.members || changed().hasOnly(['members']))
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([me()])
+        && request.resource.data.members.size() <= 8;
+      allow delete: if request.auth != null && me() in resource.data.members;
+    }
   }
 }

@@ -5,10 +5,11 @@ Appli web de musculation, sans étape de build : le dossier `site/` se sert tel 
 - `site/js/catalog.js` : exercices proposés et muscles
 - `site/js/logic.js` : règles (dernière perf, valeurs proposées, fusion entre appareils)
 - `site/js/store.js` : copie locale, file d'attente et synchronisation, sauvegarde
+- `site/js/team.js` : séance en équipe, relie la séance en cours au document partagé
 - `site/js/cloud.js` : connexion Google et Firestore, seul fichier lié à Firebase
 - `site/js/config.js` : projet Firebase (valeurs publiques)
 - `site/sw.js` : ouverture sans réseau. Tout nouveau fichier de `site/` doit être ajouté à sa liste `FILES`
-- `firestore.rules` : chacun n'accède qu'à son carnet. À publier dans la console Firebase après chaque modification
+- `firestore.rules` : chacun n'accède qu'à son carnet, et aux séances en équipe dont il a le code. À publier dans la console Firebase après chaque modification
 - `site/js/app.js` : écrans et actions
 
 ## Données
@@ -25,13 +26,19 @@ Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `typ
 `restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle
 (`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
 
+Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la liste commune des exercices (`plan`, avec
+`exos` pour leurs noms) et les séries de chaque membre (`members`). Chacun garde sa propre séance dans son carnet, liée par
+`team.code`, et tout le document se recalcule depuis elle : une coupure de réseau ne perd rien. Ajouter, remplacer ou retirer
+un exercice vaut pour tous, sauf si on y a déjà noté des séries ; les commentaires ne sont pas partagés. Le code ouvre la
+séance pendant 12 heures, et le dernier qui termine efface le document. La séance finie garde les prénoms dans `with`.
+
 Mensurations et poids iront dans une nouvelle collection ; graphiques et conseils se calculent depuis `sessions`.
 
 ## Tests
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js"   # Java 25 ou plus
 
 ## Mise en ligne
 

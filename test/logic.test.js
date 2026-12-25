@@ -193,3 +193,63 @@ test('deuxième séance : chaque type repropose exactement la première', () => 
     }
   }
 });
+
+/* séance en équipe */
+const equipe = () => {
+  const p = L.newProgram('P', 1); p.days[0].items = [L.newItem('a'), L.newItem('b')];
+  const moi = { ...L.newSession(p, p.days[0], 1000), team: { code: 'ABC234', gone: {} } };
+  const plan = Object.fromEntries(moi.items.map((i, n) => [i.id, L.toPlan(i, n)]));
+  const lui = { ...L.newSession(null, null, 1000), items: L.planItems(plan), team: { code: 'ABC234', gone: {} } };
+  return { moi, lui, plan };
+};
+const sync = (s, plan) => { const m = L.teamMerge(s, plan); Object.assign(plan, m.push); return m.session || s; };
+
+test('équipe : même liste des deux côtés, rien à envoyer ni à changer au départ', () => {
+  const { moi, lui, plan } = equipe();
+  for (const s of [moi, lui]) assert.deepEqual(L.teamMerge(s, plan), { session: null, push: {}, news: [] });
+  assert.deepEqual(lui.items.map((i) => i.exId), ['a', 'b']);
+});
+test('équipe : ajouts simultanés, remplacement, retrait et annulation arrivent chez l’autre', () => {
+  let { moi, lui, plan } = equipe();
+  const add = (s, x) => { const i = L.toSessionItem(L.newItem(x)); L.touch(i, 2000); s.items.push(i); };
+  add(moi, 'c'); add(lui, 'd');
+  moi = sync(moi, plan); lui = sync(lui, plan); moi = sync(moi, plan);
+  assert.deepEqual(moi.items.map((i) => i.exId).sort(), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(lui.items.map((i) => i.exId).sort(), ['a', 'b', 'c', 'd']);
+  moi.items[0].exId = 'z'; L.touch(moi.items[0], 3000);
+  moi = sync(moi, plan); lui = sync(lui, plan);
+  assert.equal(lui.items[0].exId, 'z'); assert.equal(lui.items[0].planned, 'a');
+  const b = lui.items[1]; L.dropItem(lui, b, 4000);
+  lui = sync(lui, plan); moi = sync(moi, plan);
+  assert.ok(!moi.items.some((i) => i.exId === 'b'));
+  L.backItem(lui, b, 1, 4000);
+  lui = sync(lui, plan); moi = sync(moi, plan);
+  assert.ok(moi.items.some((i) => i.exId === 'b'));
+  for (const s of [moi, lui]) assert.deepEqual(L.teamMerge(s, plan).push, {});
+});
+test('équipe : mes séries faites ou en cours ne sont jamais touchées', () => {
+  let { moi, lui, plan } = equipe();
+  lui.items[0].sets.push({ x: 'a', w: 50, r: 10, at: 1 }); lui.items[1].sets.push({ x: 'b', w: 5, r: 3, at: 2, open: 'pause' });
+  L.dropItem(moi, moi.items[0], 5000); moi.items[0].exId = 'z'; L.touch(moi.items[0], 5000);
+  moi = sync(moi, plan); lui = sync(lui, plan);
+  assert.deepEqual(lui.items.map((i) => i.exId), ['a', 'b']); assert.equal(plan[lui.items[0].id].off, true, 'le retrait n’est pas annulé');
+});
+test('équipe : ce qui vient d’un autre compte est nettoyé', () => {
+  assert.equal(L.fromPlan({ id: '"><img>', exId: 'a', planned: 'a' }), null);
+  const i = L.fromPlan({ id: 'i', exId: 'a', planned: 'a', target: '<b>', repMin: 1e9, rest: null, type: 'top', alts: ['ok', '<x>'], note: 'privé', sets: [1] });
+  assert.deepEqual([i.target, i.repMin, i.rest, i.alts, i.note, i.sets, i.back.repMin], [3, 100, 120, ['ok'], '', [], 8]);
+  assert.equal(L.toPlan({ ...i, note: 'cran 4' }, 0).note, undefined);
+  assert.equal(L.fromExo({ id: 'x', name: 3 }), null);
+});
+test('équipe : codes lus sans se soucier des espaces ni des minuscules', () => {
+  assert.equal(L.readCode(' abc-234 '), 'ABC234'); assert.equal(L.readCode('ABC23'), null); assert.equal(L.readCode('ABC230'), null);
+  assert.equal(L.readCode(L.teamCode([0, 30, 31, 100, 200, 255])).length, 6);
+});
+test('équipe : où en est le partenaire', () => {
+  const { lui, plan } = equipe(), at = (here) => L.mateAt(L.toMate(lui, 'Paul'), plan, here), [a, b] = lui.items;
+  assert.deepEqual([at().exId, at().n, at().last], ['a', 0, null]);
+  a.sets = [1, 2, 3].map((k) => ({ x: 'a', w: 50, r: 10, at: k }));
+  assert.equal(at().exId, 'b'); assert.equal(at(a.id).n, 3);
+  b.sets = [4, 5, 6].map((k) => ({ x: 'b', w: 20, r: 9, at: k }));
+  assert.equal(at(a.id).end, true);
+});

@@ -4,7 +4,7 @@
   "description": "Le site n'a pas de build ; ces paquets servent seulement à fabriquer l'APK Android.",
   "scripts": {
     "test": "node --test test/logic.test.js",
-    "e2e": "firebase emulators:exec --project demo-gym \"node test/e2e.js\""
+    "e2e": "firebase emulators:exec --project demo-gym \"node test/e2e.js && node test/equipe.js\""
   },
   "dependencies": {
     "@capacitor/android": "9.2.1",

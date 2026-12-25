@@ -203,7 +203,83 @@
     return { docs: out, dropped };
   };
 
-  const api = { TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
+  /* Séance en équipe. Chacun garde sa propre séance ; le document partagé porte la liste commune
+     des exercices (plan, par identifiant) et ce que chaque membre a fait (members).
+     Pour chaque exercice, le changement le plus récent (at) gagne, même envoyé en retard. */
+  const CODE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sans 0, O, 1, I, L
+  const teamCode = (bytes) => Array.from(bytes, (b) => CODE[b % CODE.length]).join('');
+  const readCode = (s) => { const c = String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-Z2-9]{6}$/.test(c) ? c : null; };
+  const okId = (id) => typeof id === 'string' && /^[\w-]{1,80}$/.test(id);
+  const num = (v, min, max, def) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
+
+  // Le commentaire reste personnel : c'est souvent un réglage de machine.
+  const toPlan = (i, n) => JSON.parse(JSON.stringify({ id: i.id, n, at: i.at || 0, planned: i.planned, exId: i.exId, target: i.target,
+    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, back: i.back, pause: i.pause, drop: i.drop }));
+  // Ce qui vient d'un autre compte est relu champ par champ ; null si inutilisable.
+  const fromPlan = (p) => {
+    if (!p || !okId(p.id) || !okId(p.exId) || !okId(p.planned)) return null;
+    const type = typeOf(p), T = TYPES[type].set, k = (o, f, d) => Math.round(num((o || {})[f], 1, 100, d));
+    const i = { id: p.id, planned: p.planned, exId: p.exId, target: Math.round(num(p.target, 1, 20, 3)), repMin: k(p, 'repMin', 8), repMax: k(p, 'repMax', 12),
+      rest: num(p.rest, 0, 900, 120), note: '', alts: (Array.isArray(p.alts) ? p.alts : []).filter(okId), sets: [], type, at: num(p.at, 0, Infinity, 0) };
+    if (T.back) i.back = { repMin: k(p.back, 'repMin', 8), repMax: k(p.back, 'repMax', 12), pct: num((p.back || {}).pct, 5, 60, 15) };
+    if (T.pause) i.pause = num(p.pause, 5, 120, T.pause);
+    if (canDrop(i) && p.drop) i.drop = { n: Math.round(num(p.drop.n, 1, 5, 1)), pct: num(p.drop.pct, 5, 60, 20), each: !!p.drop.each };
+    return i;
+  };
+  const fromExo = (e) => (e && okId(e.id) && typeof e.name === 'string' && e.name.trim() ? { id: e.id, name: e.name.slice(0, 80),
+    muscles: (Array.isArray(e.muscles) ? e.muscles : []).filter((m) => typeof m === 'string').slice(0, 12), step: num(e.step, 0.5, 10, 2.5) } : null);
+  const planItems = (plan) => Object.values(plan || {}).filter((p) => p && !p.off).sort((a, b) => a.n - b.n).map(fromPlan).filter(Boolean);
+
+  // Date un changement de la liste commune, toujours après le précédent.
+  const touch = (i, now) => { i.at = Math.max(now, (i.at || 0) + 1); };
+  const dropItem = (s, i, now) => {
+    s.items.splice(s.items.indexOf(i), 1);
+    if (s.team) s.team.gone = { ...s.team.gone, [i.id]: Math.max(now, (i.at || 0) + 1) };
+  };
+  const backItem = (s, i, k, now) => {
+    const gone = (s.team && s.team.gone) || {};
+    s.items.splice(k, 0, { ...i, at: Math.max(now, (gone[i.id] || 0) + 1) });
+    delete gone[i.id];
+  };
+  // Rapproche ma séance de la liste commune : session (null si rien ne change), push (à envoyer),
+  // news (à annoncer). Une série en cours ou déjà faite n'est jamais touchée.
+  const teamMerge = (mine, plan) => {
+    const s = JSON.parse(JSON.stringify(mine)), gone = s.team.gone || (s.team.gone = {}), push = {}, news = [];
+    let top = Math.max(-1, ...Object.values(plan).map((p) => p.n || 0));
+    for (const p of Object.values(plan).sort((a, b) => a.n - b.n)) {
+      const i = s.items.find((x) => x.id === p.id), clean = fromPlan(p);
+      if (!clean) continue;
+      if (i) {
+        if (!(p.at > (i.at || 0))) continue;
+        if (p.off) {
+          if (i.sets.length) continue;
+          s.items.splice(s.items.indexOf(i), 1); gone[p.id] = p.at; news.push({ off: i.exId });
+        } else if (p.exId !== i.exId) {
+          if (openSet(i) || isFull(i)) continue;
+          news.push({ from: i.exId, to: p.exId }); i.exId = p.exId; i.at = p.at;
+        }
+      } else if (!p.off && p.at >= 0 && !(gone[p.id] >= p.at)) { s.items.push(clean); delete gone[p.id]; news.push({ on: p.exId }); }
+    }
+    for (const i of s.items) { const p = plan[i.id]; if (!p || (i.at || 0) > p.at) push[i.id] = toPlan(i, p ? p.n : ++top); }
+    for (const [id, at] of Object.entries(gone)) { const p = plan[id]; if (p && !p.off && at > p.at) push[id] = { ...p, off: true, at }; }
+    return { session: news.length ? s : null, push, news };
+  };
+  // Ce que les autres voient de moi, et rien de plus.
+  const toMate = (s, name) => ({ name, at: s.updatedAt || 0,
+    sets: JSON.parse(JSON.stringify(Object.fromEntries(s.items.filter((i) => i.sets.length).map((i) => [i.id, i.sets])))) });
+  // Où en est un partenaire : son exercice, ses séries faites, sa dernière série. here : celui que je regarde.
+  const mateAt = (m, plan, here) => {
+    const items = planItems(plan).map((i) => ({ ...i, sets: ((m.sets || {})[i.id] || []).filter((t) => t && Number.isFinite(t.r)) }));
+    const lastAt = (i) => Math.max(0, ...i.sets.map((t) => t.at || 0));
+    const last = items.filter((i) => i.sets.length).sort((a, b) => lastAt(b) - lastAt(a))[0];
+    let i = last && isFull(last) ? nextItem(items, last.id) : last || items[0];
+    const end = !i; if (end) i = last;
+    // Tant que je suis sur l'exercice qu'il vient de finir, sa dernière série m'intéresse encore.
+    if (last && here === last.id) i = last;
+    return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
+  };
+
+  const api = { teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);
