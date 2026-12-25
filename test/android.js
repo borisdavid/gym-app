@@ -36,7 +36,7 @@ const until = async (what, f, ms = 40000) => {
   await sleep(1500); shot('1-connexion');
 
   // Séance : écran allumé
-  const kept = () => /KEEP_SCREEN_ON/.test(adb(`shell dumpsys window ${APP}`));
+  const kept = () => new RegExp(`mHoldScreenWindow=Window\\{[^}]*${APP}`).test(adb('shell dumpsys window'));
   assert.equal(kept(), false);
   await js('Capacitor.Plugins.Companion.awake({ on: true })'); await until('écran gardé allumé', kept);
   await js('Capacitor.Plugins.Companion.awake({ on: false })'); await until('écran libéré', () => !kept());
