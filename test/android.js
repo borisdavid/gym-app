@@ -12,6 +12,7 @@ const until = async (what, f, ms = 40000) => {
 };
 
 (async () => {
+  adb('shell settings put global hide_error_dialogs 1');
   adb('install -r android/app/build/outputs/apk/debug/app-debug.apk');
   adb(`shell pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   adb(`shell am start -W -n ${APP}/.MainActivity`);
@@ -36,7 +37,11 @@ const until = async (what, f, ms = 40000) => {
   await sleep(1500); shot('1-connexion');
 
   // Séance : écran allumé
-  const kept = () => new RegExp(`mHoldScreenWindow=Window\\{[^}]*${APP}`).test(adb('shell dumpsys window'));
+  const kept = () => {
+    const w = adb('shell dumpsys window windows').split(/Window #\d+ /).find((x) => x.includes(APP + '/') && x.includes('mAttrs'));
+    return /KEEP_SCREEN_ON/.test(w.match(/ fl=.*/)[0]);
+  };
+  console.log(adb('shell dumpsys window windows').split('\n').filter((l) => /mHoldScreen| fl=/.test(l)).join('\n'));
   assert.equal(kept(), false);
   await js('Capacitor.Plugins.Companion.awake({ on: true })'); await until('écran gardé allumé', kept);
   await js('Capacitor.Plugins.Companion.awake({ on: false })'); await until('écran libéré', () => !kept());

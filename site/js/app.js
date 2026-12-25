@@ -205,7 +205,7 @@
   let shown = '', later = false;
   const render = () => {
     later = false;
-    $('#tabs').hidden = $('#account').hidden = !me;
+    $('#top').hidden = $('#tabs').hidden = $('#account').hidden = !me;
     if (!me) { main.innerHTML = known ? viewLogin() : ''; return; }
     const r = route(), live = L.active(D.sessions);
     let html, tab = 'seance';
