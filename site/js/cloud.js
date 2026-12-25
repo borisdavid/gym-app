@@ -1,0 +1,23 @@
+// Compte Google et base Firestore. Tout ce qui dépend de Firebase est ici.
+(function (root) {
+  const test = root.__GYM_EMULATOR; // défini seulement par test/e2e.js
+  const config = test ? { apiKey: 'test', projectId: 'demo-gym', authDomain: 'localhost' } : root.GymConfig;
+  let auth = null, store = null;
+  if (config) {
+    firebase.initializeApp(config);
+    auth = firebase.auth(); store = firebase.firestore();
+    if (test) { auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true }); store.useEmulator('127.0.0.1', 8080); }
+  }
+  const watch = (cb) => (auth ? auth.onAuthStateChanged(cb) : setTimeout(cb, 0, null));
+  const signIn = () => {
+    const p = new firebase.auth.GoogleAuthProvider();
+    p.setCustomParameters({ prompt: 'select_account' });
+    return auth.signInWithPopup(p);
+  };
+  // La base vue par store.js : seulement le carnet de cette personne.
+  const open = (uid) => ({
+    doc: (path) => store.doc('users/' + uid + '/' + path),
+    collection: (name) => store.collection('users/' + uid + '/' + name),
+  });
+  root.GymCloud = { ready: !!config, watch, signIn, signOut: () => auth.signOut(), open };
+})(this);

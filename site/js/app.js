@@ -1,6 +1,6 @@
 // Écrans et actions. Chaque bouton porte data-act, chaque champ data-f.
 {
-  const L = GymLogic, S = GymStore, { MUSCLES, CATALOG } = GymCatalog, D = S.data;
+  const L = GymLogic, S = GymStore, C = GymCloud, { MUSCLES, CATALOG } = GymCatalog, D = S.data;
   const { esc, fmt } = L;
   const $ = (q, el = document) => el.querySelector(q);
   const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast'), restEl = $('#rest');
@@ -8,10 +8,9 @@
   const copy = (o) => JSON.parse(JSON.stringify(o));
 
   // État propre à cet appareil : exercice ouvert, saisie en cours, minuteur.
-  const UI = 'muscu.ui';
+  let UI = '', me = null, known = false;
   let ui = { open: null, edit: null, draft: null, rest: null };
-  try { Object.assign(ui, JSON.parse(localStorage.getItem(UI))); } catch { /* sans stockage */ }
-  const saveUi = () => { try { localStorage.setItem(UI, JSON.stringify(ui)); } catch { /* idem */ } };
+  const saveUi = () => { if (me) try { localStorage.setItem(UI, JSON.stringify(ui)); } catch { /* idem */ } };
 
   const exo = (id) => D.exercises[id] || byId[id] || { id, name: 'Exercice inconnu', muscles: [], step: 2.5 };
   // Enregistre l'exercice du catalogue dès qu'il sert, pour que les données se lisent seules.
@@ -194,11 +193,18 @@
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
   };
 
+  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>Ton carnet de musculation</h1>${barbell(8)}
+    <p class="soft">Prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
+    ${C.ready ? '<div class="row gap"><button class="big" data-act="login">Continuer avec Google</button></div><p class="soft sm" style="margin-top:12px">Ton carnet est lié à ton compte. Les autres utilisateurs ne le voient pas.</p>'
+      : '<p class="gap">La connexion n’est pas encore configurée.</p>'}</div></section>`;
+
   /* ---------- rendu ---------- */
   const route = () => decodeURIComponent(location.hash.slice(1)) || 'seance';
   let shown = '', later = false;
   const render = () => {
     later = false;
+    $('#tabs').hidden = $('#account').hidden = !me;
+    if (!me) { main.innerHTML = known ? viewLogin() : ''; return; }
     const r = route(), live = L.active(D.sessions);
     let html, tab = 'seance';
     if (!S.ready() && !Object.keys(D.programs).length && !live) html = '<p class="wrap empty soft">Chargement de tes données…</p>';
@@ -304,7 +310,35 @@
   const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
   const editLive = (fn) => { const s = L.active(D.sessions), id = current(s) && current(s).id; change('sessions', s, (c) => fn(c.items.find((i) => i.id === id), c)); };
 
+  const file = (name, text) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
   const acts = {
+    'login': async (b) => {
+      b.disabled = true;
+      try { await C.signIn(); } catch (e) {
+        b.disabled = false;
+        if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
+        toast(e.code === 'auth/popup-blocked' ? 'Le navigateur a bloqué la fenêtre Google. Autorise-la puis réessaie.'
+          : e.code === 'auth/network-request-failed' ? 'Pas de réseau : la première connexion en a besoin.' : 'Connexion impossible (' + e.code + ').');
+      }
+    },
+    'account': () => openSheet(`<div class="row"><h2 class="grow">Mon compte</h2><button data-act="close">Fermer</button></div>
+      <p style="margin-top:8px">${esc(me.email || me.displayName || '')}</p><p class="soft">${esc($('#sync').textContent)}</p>
+      <div class="stack" style="margin-top:16px"><h3>Sauvegarde</h3><p class="soft sm">Un fichier avec tous tes programmes et toutes tes séances. L'importer ajoute ce qui manque, sans rien effacer.</p>
+      <div class="row"><button data-act="export">Exporter</button><label class="btn" style="color:var(--ink);font-size:16px">Importer<input type="file" id="import" accept=".json,application/json" hidden></label></div>
+      <button class="txt" data-act="logout">Se déconnecter</button></div>`),
+    'export': () => file('carnet-muscu-' + new Date().toLocaleDateString('sv') + '.json', JSON.stringify(S.backup(), null, 1)),
+    'logout': (b) => {
+      if (S.pending() && !b.dataset.sure) {
+        b.dataset.sure = 1; b.textContent = 'Se déconnecter et perdre ces modifications';
+        return toast('Des modifications ne sont pas encore envoyées. Attends le réseau pour les garder.');
+      }
+      S.forget(); try { localStorage.removeItem(UI); } catch { /* sans stockage */ }
+      me = null; C.signOut().finally(() => location.replace(location.pathname));
+    },
     'start': (b) => { const p = D.programs[b.dataset.p]; begin(p, p.days.find((d) => d.id === b.dataset.d)); },
     'start-free': () => begin(null, null),
     'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; render(); },
@@ -432,7 +466,12 @@
     change('programs', prog(), (p) => { (k === 'p' ? p : k === 'd' ? p.days[d] : p.days[d].items[i])[name] = v; }, true);
   });
   // En quittant un champ : une valeur refusée reprend l'ancienne, et min ≤ max.
-  document.addEventListener('change', (e) => {
+  document.addEventListener('change', async (e) => {
+    if (e.target.id === 'import' && e.target.files[0]) {
+      try { const n = S.load(JSON.parse(await e.target.files[0].text())); sheet.close(); render(); toast(n ? plural(n, 'élément') + ' importés.' : 'Tout était déjà là.'); }
+      catch { toast("Ce fichier n'est pas une sauvegarde du carnet."); }
+      return;
+    }
     const el = e.target, name = (el.dataset.f || '').split('.')[1];
     if (!LIMITS[name] || !prog()) return;
     const { d, i } = at(el), t = prog().days[d].items[i];
@@ -447,14 +486,24 @@
   main.addEventListener('focusin', (e) => { if (e.target.dataset.f === 'draft') e.target.select(); });
   addEventListener('hashchange', render);
 
-  S.init({
-    change: remote,
-    status: ({ state, pending, durable }) => {
-      const n = pending ? plural(pending, 'modification') + ' à envoyer' : '';
-      $('#sync').textContent = state === 'refused' ? 'Synchro arrêtée, recharge la page'
-        : state === 'local' ? (durable ? 'Sur cet appareil seulement' : 'Rien n’est enregistré ici')
-          : state === 'offline' ? 'Hors ligne' + (n ? ', ' + n : '') : state === 'loading' ? 'Connexion…' : n ? 'Envoi…' : 'Synchronisé';
-    },
+  const status = ({ state, pending, durable }) => {
+    const n = pending ? plural(pending, 'modification') + ' à envoyer' : '';
+    $('#sync').textContent = state === 'refused' ? 'Synchro refusée' + (n ? ', ' + n : '')
+      : state === 'offline' ? 'Hors ligne' + (n ? ', ' + n : '') + (durable ? '' : ', garde la page ouverte')
+        : state === 'loading' ? 'Connexion…' : n ? 'Envoi…' : 'Synchronisé';
+  };
+  C.watch((user) => {
+    known = true;
+    if (me) { if (!user || user.uid !== me.uid) location.reload(); return; }
+    if (user) {
+      me = user; UI = 'muscu.ui.' + user.uid;
+      try { Object.assign(ui, JSON.parse(localStorage.getItem(UI))); } catch { /* sans stockage */ }
+      S.init({ key: 'muscu.v1.' + user.uid, connect: () => C.open(user.uid), change: remote, status });
+    }
+    render();
   });
   render();
+  // Demande au navigateur de ne pas purger la copie locale, et garde l'appli hors ligne.
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

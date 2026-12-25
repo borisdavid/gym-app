@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Chacun ne lit et n'écrit que son propre carnet.
+    match /users/{uid}/{coll}/{id} {
+      function own() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        return coll in ['exercises', 'programs', 'sessions', 'measures']
+          && request.resource.data.id == id
+          && request.resource.data.updatedAt is number;
+      }
+      allow read, delete: if own();
+      allow create: if own() && valid();
+      // Un envoi retardé n'écrase jamais une modification plus récente.
+      allow update: if own() && valid() && request.resource.data.updatedAt >= resource.data.updatedAt;
+    }
+  }
+}

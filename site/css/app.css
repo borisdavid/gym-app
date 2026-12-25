@@ -1,3 +1,7 @@
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(../fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(../fonts/barlow-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(../fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(../fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
 :root{color-scheme:light dark;
   --bg:light-dark(#fff,#161414);--ink:light-dark(#1b1717,#f6f2f0);--soft:light-dark(#645b59,#b5aaa7);
   --line:light-dark(#ddd5d2,#3b3433);--panel:light-dark(#f5f1ef,#221e1d);--field:light-dark(#fff,#2c2726);
@@ -36,7 +40,9 @@ label>input,label>textarea,label>select{margin-top:4px}
 #tabs{display:flex;gap:4px;flex:1;margin-left:-10px}
 #tabs a{text-decoration:none;font-weight:600;padding:16px 10px 12px;border-bottom:4px solid transparent}
 #tabs a[aria-current]{border-color:#fff}
-#sync{font-size:13px;text-align:right;line-height:1.2}
+#tabs[hidden]{display:block!important;visibility:hidden}
+#account{background:none;border-color:#ffffff66;color:#fff;padding:6px 10px;margin-left:auto}
+#sync{font-size:13px;font-weight:500;line-height:1.2}
 #top :focus-visible,.hero :focus-visible{outline-color:#fff}
 
 .hero{background:var(--red);color:#fff;padding-block:26px 34px;overflow:hidden}
@@ -102,5 +108,5 @@ dialog::backdrop{background:#0009}
   .live>.wide{grid-column:1/-1}
   .exos{flex-direction:column;overflow:visible}.exos button{max-width:none;width:100%}
 }
-@media(max-width:400px){#tabs a{padding-inline:7px}#sync{font-size:13px;max-width:84px}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){#tabs a{padding-inline:7px}#sync{max-width:76px}#account{padding-inline:6px}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:no-preference){#rest .bar i{transition:width .25s linear}.plates i{transition:background .2s}}

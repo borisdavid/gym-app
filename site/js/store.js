@@ -3,11 +3,10 @@
 (function (root) {
   const L = root.GymLogic;
   const COLLS = ['exercises', 'programs', 'sessions'];
-  const KEY = 'muscu.v1';
   const data = { exercises: {}, programs: {}, sessions: {} };
   const outbox = { exercises: {}, programs: {}, sessions: {} };
   const synced = new Set();
-  let db = null, state = 'loading', flushing = false, timer = 0, wait = 0, cb = {}, durable = true;
+  let KEY = '', db = null, state = 'loading', flushing = false, timer = 0, wait = 0, cb = {}, durable = true;
 
   const persist = () => {
     try { localStorage.setItem(KEY, JSON.stringify({ data, outbox })); durable = true; }
@@ -40,10 +39,12 @@
 
   const schedule = (ms) => { clearTimeout(timer); timer = setTimeout(flush, ms); };
   const limit = (p, ms) => Promise.race([p, new Promise((_, no) =>
-    setTimeout(() => no({ code: 'unavailable' }), ms))]);
+    setTimeout(() => no({ code: 'deadline-exceeded' }), ms))]);
 
   async function flush() {
     if (!db || flushing) return;
+    // Hors ligne, rien n'est confié au SDK : il enverrait plus tard une version dépassée.
+    if (navigator.onLine === false) return setState('offline');
     flushing = true;
     try {
       for (const c of COLLS) for (const [id, o] of Object.entries(outbox[c])) {
@@ -56,7 +57,7 @@
       if (state !== 'loading') setState('ok');
     } catch (e) {
       const code = e && e.code;
-      const hard = ['invalid_argument', 'quota_exceeded', 'revoked', 'not_granted'].includes(code);
+      const hard = ['permission-denied', 'unauthenticated', 'invalid-argument'].includes(code);
       setState(hard ? 'refused' : 'offline');
       wait = Math.min(60000, (wait || 2500) * 2);
     }
@@ -79,7 +80,7 @@
           synced.add(c);
           if (synced.size === COLLS.length) {
             clearTimeout(slow);
-            if (state === 'loading' || state === 'offline') { setState('ok'); if (pending()) schedule(0); }
+            if (state !== 'ok') { setState('ok'); if (pending()) schedule(0); }
           }
         }
         persist();
@@ -88,20 +89,33 @@
     }
   }
 
-  async function init(callbacks) {
-    cb = callbacks;
+  // connect() ouvre la base de la personne ; key sépare les copies locales par compte.
+  function init({ key, connect, ...callbacks }) {
+    KEY = key; cb = callbacks;
     restore(); setState();
     addEventListener('online', () => { wait = 0; schedule(0); });
-    addEventListener('offline', () => { if (db) setState('offline'); });
+    addEventListener('offline', () => setState('offline'));
     document.addEventListener('visibilitychange', () => { if (pending()) schedule(0); });
-    const slow = setTimeout(() => { if (!db) { setState('offline'); cb.change(); } }, 10000);
-    try { db = root.claude && root.claude.use ? await root.claude.use('db') : null; } catch { db = null; }
-    clearTimeout(slow);
-    if (!db) { setState('local'); cb.change(); return; }
-    if (state !== 'loading') setState('loading');
+    db = connect();
     subscribe();
     if (pending()) schedule(0);
   }
 
-  root.GymStore = { init, put, del, data, ready: () => synced.size === COLLS.length || state !== 'loading' };
+  const backup = () => ({ format: 'carnet-muscu', version: 1, data: JSON.parse(JSON.stringify(data)) });
+  // Ajoute une sauvegarde sans écraser ce qui est plus récent ici.
+  const load = (b) => {
+    if (!b || b.format !== 'carnet-muscu' || b.version !== 1 || !b.data) throw new Error('format');
+    const okDoc = { exercises: (d) => Array.isArray(d.muscles), programs: (d) => Array.isArray(d.days), sessions: (d) => Array.isArray(d.items) };
+    const docs = COLLS.flatMap((c) => Object.values(b.data[c] || {}).map((d) => [c, d]));
+    if (!docs.every(([c, d]) => d && /^[\w-]{1,80}$/.test(d.id) && typeof d.updatedAt === 'number' && okDoc[c](d))) throw new Error('format');
+    let n = 0;
+    for (const [c, d] of docs) {
+      if (data[c][d.id] && data[c][d.id].updatedAt >= d.updatedAt) continue;
+      put(c, JSON.parse(JSON.stringify(d))); n++;
+    }
+    return n;
+  };
+  const forget = () => { clearTimeout(timer); db = null; try { localStorage.removeItem(KEY); } catch { /* rien à effacer */ } };
+
+  root.GymStore = { init, put, del, data, pending, backup, load, forget, ready: () => synced.size === COLLS.length || state !== 'loading' };
 })(this);

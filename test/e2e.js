@@ -1,42 +1,40 @@
-// Parcours complet dans Chromium : un « téléphone » et un « PC » partagent une
-// fausse base. Lancer : node test/e2e.js [dossier de captures]
+// Parcours complet dans Chromium avec les émulateurs Firebase, donc avec les
+// vraies règles d'accès. Lancer :
+//   firebase emulators:exec --project demo-gym "node test/e2e.js [dossier de captures]"
 const { chromium } = require('playwright');
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 const assert = require('node:assert/strict');
 const SITE = path.join(__dirname, '../site'), OUT = process.argv[2];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2' };
 
-const store = {}, pages = [];
-const push = (c) => Promise.all(pages.filter((p) => !p.cut && !p.isClosed()).map((p) =>
-  p.evaluate(([c, docs]) => window.__push && window.__push(c, docs), [c, store[c] || {}]).catch(() => {})));
+// Documents d'une personne, lus directement dans l'émulateur.
+const val = (v) => ('mapValue' in v ? obj(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(val)
+  : 'integerValue' in v ? +v.integerValue : 'nullValue' in v ? null : Object.values(v)[0]);
+const obj = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]));
+const stored = async (uid, coll) => {
+  const r = await fetch(`http://127.0.0.1:8080/v1/projects/demo-gym/databases/(default)/documents/users/${uid}/${coll}?pageSize=300`, { headers: { authorization: 'Bearer owner' } });
+  return ((await r.json()).documents || []).map((d) => obj(d.fields));
+};
 
 async function device(browser, port, opts) {
   const ctx = await browser.newContext(opts);
+  await ctx.addInitScript(() => { window.__GYM_EMULATOR = true; });
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.route(/fonts\.g/, (r) => r.abort());
-  await page.exposeFunction('__write', async (p, body) => {
-    if (page.cut) return false;
-    const [c, id] = p.split('/'); store[c] ??= {};
-    if (body) store[c][id] = body; else delete store[c][id];
-    await push(c); return true;
-  });
-  await page.exposeFunction('__read', (c) => store[c] || {});
-  await page.addInitScript(() => {
-    const subs = {};
-    const snap = (docs) => ({ metadata: { fromCache: false }, docs: Object.entries(docs).map(([id, d]) => ({ id, data: () => d })) });
-    window.__push = (c, docs) => (subs[c] || []).forEach((f) => f(snap(docs)));
-    const write = async (p, b) => { if (!(await window.__write(p, b))) throw { code: 'unavailable' }; };
-    window.claude = { use: async () => ({
-      doc: (p) => ({ set: (d) => write(p, d), delete: () => write(p, null) }),
-      collection: (c) => ({ onSnapshot: async (f) => { (subs[c] ??= []).push(f); f(snap(await window.__read(c))); } }),
-    }) };
-  });
-  pages.push(page);
   await page.goto(`http://localhost:${port}/`);
+  await page.waitForSelector('[data-act=login]');
   return page;
 }
+const login = async (page, who) => {
+  const uid = await page.evaluate(async (who) => {
+    const token = JSON.stringify({ sub: who, email: who + '@example.com', email_verified: true });
+    return (await firebase.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(token))).user.uid;
+  }, who);
+  await page.waitForFunction(() => document.querySelector('#sync').textContent === 'Synchronisé');
+  return uid;
+};
 
 (async () => {
   const server = http.createServer((q, r) => {
@@ -56,6 +54,9 @@ async function device(browser, port, opts) {
   const act = (p, a, more = '') => p.locator(`[data-act="${a}"]${more}`).first().click();
   const choose = async (p, q) => { await p.fill('#q', q); await act(p, 'pick'); };
   const synced = (p) => p.waitForFunction(() => document.querySelector('#sync').textContent === 'Synchronisé');
+
+  await shot(pc, '0-connexion-pc'); await shot(tel, '0-connexion-tel');
+  const uid = await login(pc, 'boris'); assert.equal(await login(tel, 'boris'), uid);
 
   // PC : programme avec remplacement prévu et exercice créé à la main
   await shot(pc, '1-vide-pc');
@@ -85,30 +86,30 @@ async function device(browser, port, opts) {
   await shot(tel, '4-seance-tel');
 
   // Un changement sur PC n'efface pas la saisie en cours sur le téléphone
-  await tel.fill('#w', '77'); await pc.fill('#p-note', 'depuis le PC'); await synced(pc);
-  await pc.waitForTimeout(300);
+  await tel.fill('#w', '77'); await pc.fill('#p-note', 'depuis le PC'); await pc.waitForTimeout(1500); await synced(pc);
   assert.equal(await tel.inputValue('#w'), '77');
 
   // Réseau coupé, machine prise : remplacement, puis rechargement de l'appli
-  tel.cut = true;
+  await synced(tel); await tel.evaluate(() => navigator.serviceWorker.ready);
+  await tel.context().setOffline(true);
   await act(tel, 'swap'); await shot(tel, '5-remplacer-tel'); await act(tel, 'pick');
   assert.match(await tel.textContent('#main'), /Hack squat/);
   await tel.fill('#w', 'abc'); await act(tel, 'validate');
   assert.equal(await tel.locator('.bad').count(), 1, 'poids refusé');
   await tel.fill('#w', '60'); await act(tel, 'validate');
   await tel.waitForFunction(() => /Hors ligne/.test(document.querySelector('#sync').textContent));
-  await tel.reload();
+  await tel.reload(); await tel.waitForSelector('.sets');
   assert.match(await tel.textContent('.sets'), /60 kg × 10/, 'série gardée après rechargement hors ligne');
-  tel.cut = false; await tel.evaluate(() => dispatchEvent(new Event('online')));
+  await tel.context().setOffline(false);
   await synced(tel);
-  let live = Object.values(store.sessions)[0];
+  const live = (await stored(uid, 'sessions'))[0];
   assert.deepEqual(live.items[0].sets.map((s) => [s.x, s.w, s.r]), [['c-presse-a-cuisses', 103, 10], ['c-hack-squat', 60, 10]]);
 
   // La séance en cours s'ouvre aussi sur PC ; correction d'une série
   await pc.goto(`http://localhost:${port}/#seance`); await pc.waitForSelector('.exos');
   await act(pc, 'open'); await shot(pc, '6-seance-pc');
-  await act(pc, 'set-edit'); await pc.fill('#r', '9'); await act(pc, 'validate'); await synced(pc);
-  assert.equal(Object.values(store.sessions)[0].items[0].sets[0].r, 9);
+  await act(pc, 'set-edit'); await pc.fill('#r', '9'); await act(pc, 'validate'); await pc.waitForTimeout(900); await synced(pc);
+  assert.equal((await stored(uid, 'sessions'))[0].items[0].sets[0].r, 9);
 
   // Fin, historique, puis séance suivante proposée
   await act(tel, 'finish'); await tel.fill('#s-note', 'Bonne séance'); await act(tel, 'finish-ok');
@@ -119,15 +120,44 @@ async function device(browser, port, opts) {
   assert.match(await tel.textContent('.head'), /Dernière fois/);
   assert.equal(await tel.inputValue('#w'), '103'); await shot(tel, '8-derniere-fois-tel');
   await act(tel, 'finish'); await act(tel, 'finish-ok'); await synced(tel);
-  assert.equal(Object.values(store.sessions).length, 1, 'une séance vide est jetée');
+  await tel.waitForTimeout(900); await synced(tel);
+  assert.equal((await stored(uid, 'sessions')).length, 1, 'une séance vide est jetée');
 
   // Suppression et annulation
   await tel.click('[data-tab=historique]'); await tel.locator('.list a').first().click();
   await act(tel, 'sess-del'); await tel.waitForSelector('text=apparaîtront ici');
-  await act(tel, 'undo'); await synced(tel);
-  assert.equal(Object.values(store.sessions).length, 1);
+  await act(tel, 'undo'); await tel.waitForTimeout(900); await synced(tel);
+  assert.equal((await stored(uid, 'sessions')).length, 1);
+
+  // Un proche : carnet vide, aucun accès à celui de Boris
+  const ami = await device(browser, port, { viewport: { width: 390, height: 844 } });
+  const autre = await login(ami, 'ami'); assert.notEqual(autre, uid);
+  assert.match(await ami.textContent('.hero h1'), /première séance/);
+  const refus = (f) => ami.evaluate(`(${f})(${JSON.stringify(uid)}).then(() => 'accepté', (e) => e.code)`);
+  assert.match(await refus((u) => firebase.firestore().collection('users/' + u + '/sessions').get()), /permission-denied/);
+  assert.match(await refus((u) => firebase.firestore().doc('users/' + u + '/programs/x').set({ id: 'x', updatedAt: 1 })), /permission-denied/);
+  // Un envoi dépassé est refusé par la base
+  const vieux = (p) => pc.evaluate(async ([u, id]) => { const r = firebase.firestore().doc('users/' + u + '/programs/' + id);
+    const d = (await r.get()).data(); return r.set({ ...d, updatedAt: 5 }).then(() => 'accepté', (e) => e.code); }, [uid, p.id]);
+  assert.match(await vieux((await stored(uid, 'programs'))[0]), /permission-denied/);
+
+  // Sauvegarde : exportée par Boris, importée chez son proche
+  await act(tel, 'account'); await shot(tel, '8b-compte-tel');
+  const [dl] = await Promise.all([tel.waitForEvent('download'), act(tel, 'export')]);
+  const json = fs.readFileSync(await dl.path()); await act(tel, 'close');
+  await act(ami, 'account');
+  await ami.setInputFiles('#import', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await ami.waitForSelector('text=pas une sauvegarde');
+  await ami.setInputFiles('#import', { name: 'x.json', mimeType: 'application/json', buffer: json });
+  await ami.waitForSelector('.hero h1:has-text("Séance B")'); await ami.waitForTimeout(900); await synced(ami);
+  assert.equal((await stored(autre, 'sessions')).length, 1);
+
+  // Déconnexion : plus aucune donnée sur l'appareil
+  await act(ami, 'account'); await act(ami, 'logout'); await ami.waitForSelector('[data-act=login]');
+  assert.deepEqual(await ami.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('muscu'))), []);
+  assert.deepEqual(ami.errors, []);
   await tel.setViewportSize({ width: 360, height: 700 });
-  for (const h of ['programmes', 'historique', 'seance', 'programme-' + Object.keys(store.programs)[0]]) {
+  for (const h of ['programmes', 'historique', 'seance', 'programme-' + (await stored(uid, 'programs'))[0].id]) {
     await tel.evaluate((x) => { location.hash = x; }, h); await tel.waitForTimeout(80); await shot(tel, '9-360-' + h.slice(0, 10));
   }
   assert.deepEqual([...pc.errors, ...tel.errors], []);
