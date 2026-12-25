@@ -1,0 +1,54 @@
+name: Sauvegarde
+# Copie quotidienne de la base, gardée 90 jours. Le dépôt est public : la copie est chiffrée avant d'être
+# déposée, et seule la clé privée de Boris l'ouvre. Voir « Sauvegarde » dans le README.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: sauvegarde
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/7719604033/locations/global/workloadIdentityPools/github/providers/gym-app
+          service_account: sauvegarde@gym-app-cb8d4.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 900s
+          create_credentials_file: false
+      - name: Lire et chiffrer
+        shell: bash
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          node sauvegarde/lire.mjs | gzip | sauvegarde/chiffrer.sh > base.json.gz.cms
+          echo "jour=$(date +%F)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: base-${{ env.jour }}
+          path: base.json.gz.cms
+          retention-days: 90
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+  # GitHub coupe les tâches planifiées d'un dépôt public après 60 jours sans activité ; la réactiver repousse l'échéance.
+  rester-active:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/sauvegarde.yml/enable"
