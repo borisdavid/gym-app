@@ -1,6 +1,6 @@
 // Écrans et actions. Chaque bouton porte data-act, chaque champ data-f.
 {
-  const L = GymLogic, S = GymStore, C = GymCloud, N = GymNative, { MUSCLES, CATALOG, TEMPLATES } = GymCatalog, D = S.data;
+  const L = GymLogic, S = GymStore, C = GymCloud, T = GymTeam, N = GymNative, { MUSCLES, CATALOG, TEMPLATES } = GymCatalog, D = S.data;
   const { esc, fmt } = L;
   const $ = (q, el = document) => el.querySelector(q);
   const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast'), restEl = $('#rest');
@@ -47,18 +47,19 @@
       ${side(-1)}${side(1)}</svg>`;
   };
 
+  const joinLink = '<button class="join" data-act="join">Rejoindre la séance de quelqu’un</button>';
   const viewHome = () => {
     const next = L.nextDay(D.programs, D.sessions), progs = L.sortPrograms(D.programs);
     if (!next) {
       return `<section class="hero"><div class="wrap"><h1>Prêt pour ta première séance ?</h1>${barbell(6)}
         <p class="soft">Choisis un programme tout prêt ou compose le tien. Tu pourras tout changer ensuite.</p>
-        <div class="row gap"><button class="big" data-act="prog-new">Choisir un programme</button></div></div></section>`;
+        <div class="row gap"><button class="big" data-act="prog-new">Choisir un programme</button></div>${joinLink}</div></section>`;
     }
     const lastOf = (d) => L.done(D.sessions).find((s) => s.dayId === d.id);
     const last = lastOf(next.day);
     return `<section class="hero"><div class="wrap"><p class="soft">${esc(next.program.name)}, prochaine séance</p>
       <h1>${esc(next.day.name)}</h1>${barbell(next.day.items.length)}
-      <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>
+      <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>${joinLink}
       <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${esc(L.summary(i))}</span></li>`).join('')}</ul>
       ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
       ${upd ? `<div class="wrap gap"><a class="btn" href="${upd}">Mettre l'application à jour</a></div>` : ''}
@@ -79,11 +80,24 @@
     aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`).join('') +
     '<button data-act="live-add">Ajouter un exercice</button>';
 
+  // Une ligne par partenaire : où il en est, et sa dernière série.
+  const viewMates = (s, it) => {
+    const doc = T.doc(), mates = T.mates();
+    const line = (m) => {
+      const p = L.mateAt(m, doc.plan, it && it.id);
+      if (m.done || !p) return `<span class="mate"><b>${esc(m.name)}</b><span>${m.done ? 'a terminé' : 'est là'}</span></span>`;
+      const text = [p.end ? 'a tout fait' : it && p.id === it.id ? '' : exo(p.exId).name, p.last ? L.fmtSet(p.last) : 'pas encore de série'].filter(Boolean).join(', ');
+      return `<span class="mate"><b>${esc(m.name)}</b><span>${esc(text)}</span>${plates(Math.min(p.n, 20), p.target)}</span>`;
+    };
+    return `<button class="mates wide" data-act="invite" aria-label="Équipe">${mates.length ? mates.map(line).join('')
+      : `<span class="mate"><b>${doc ? 'Personne d’autre pour l’instant' : 'Équipe'}</b><span>Code ${esc(s.team.code)}</span></span>`}</button>`;
+  };
+
   const viewLive = (s) => {
     const it = current(s);
     return `<div class="wrap live"><div class="wide row"><p class="grow"><b>${esc(s.name)}</b> <span class="soft" id="elapsed"></span></p>
-        <button data-act="finish">Terminer</button></div>
-      <nav class="exos" aria-label="Exercices">${exoList(s, it)}</nav>
+        ${s.team ? '' : '<button data-act="invite">Inviter</button>'}<button data-act="finish">Terminer</button></div>
+      ${s.team ? viewMates(s, it) : ''}<nav class="exos" aria-label="Exercices">${exoList(s, it)}</nav>
       ${it ? panel(s, it) : '<section><h1>Par quoi commences-tu ?</h1><button class="pri big gap" data-act="live-add">Choisir un exercice</button></section>'}</div>`;
   };
 
@@ -224,6 +238,7 @@
     const t = L.stats(s);
     return `<div class="wrap" style="padding-top:20px"><a href="#historique" class="soft">Tout l'historique</a>
       <h1 style="margin-top:10px">${esc(s.name)}</h1><p class="soft">${day(s.startedAt)}, ${t.minutes} min, ${plural(t.sets, 'série')}, ${Math.round(t.volume).toLocaleString('fr-FR')} kg soulevés</p>
+      ${s.with && s.with.length ? `<p class="soft">Avec ${esc(s.with.join(', '))}</p>` : ''}
       ${s.note ? `<p style="margin-top:10px">${esc(s.note)}</p>` : ''}
       <div class="list">${s.items.filter((i) => i.sets.length).map((i) => [...new Set(i.sets.map((x) => x.x))].map((x) => `<div><div class="grow"><b>${esc(exo(x).name)}</b>
         ${x !== i.planned ? `<span class="soft sm" style="display:block">À la place de : ${esc(exo(i.planned).name)}</span>` : ''}
@@ -232,18 +247,22 @@
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
   };
 
-  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>Encore Une</h1>${barbell(8)}
-    <p class="soft">Ton carnet de musculation : prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
+  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>${invited() ? 'On t’attend pour une séance' : 'Encore Une'}</h1>${barbell(8)}
+    <p class="soft">${invited() ? 'Connecte-toi pour la rejoindre. ' : ''}Ton carnet de musculation : prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
     ${C.ready ? '<div class="row gap"><button class="big" data-act="login">Continuer avec Google</button></div><p class="soft sm" style="margin-top:12px">Ton carnet est lié à ton compte. Les autres utilisateurs ne le voient pas.</p>'
       : '<p class="gap">La connexion n’est pas encore configurée.</p>'}</div></section>`;
 
   /* ---------- rendu ---------- */
   const route = () => decodeURIComponent(location.hash.slice(1)) || 'seance';
   let shown = '', later = false;
+  const invited = () => (route().startsWith('rejoindre-') ? L.readCode(route().slice(10)) : null);
   const render = () => {
     later = false;
     $('#top').hidden = $('#tabs').hidden = $('#account').hidden = !me;
     if (!me) { main.innerHTML = known ? viewLogin() : ''; return; }
+    if (invited() && S.ready()) {
+      const c = invited(); history.replaceState(null, '', '#seance'); join(c);
+    }
     const r = route(), live = L.active(D.sessions);
     let html, tab = 'seance';
     if (!S.ready() && !Object.keys(D.programs).length && !live) html = '<p class="wrap empty soft">Chargement de tes données…</p>';
@@ -255,12 +274,12 @@
     main.innerHTML = html;
     if (shown !== r) { scrollTo(0, 0); shown = r; }
     for (const a of document.querySelectorAll('#tabs a')) a.toggleAttribute('aria-current', a.dataset.tab === tab);
-    saveUi(); tick();
+    saveUi(); tick(); T.sync();
   };
   // Un changement venu d'un autre appareil n'interrompt jamais une saisie.
   const typing = () => main.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
   const remote = () => { if (typing()) later = true; else render(); };
-  main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); }, 300));
+  main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); else T.sync(); }, 300));
 
   let upd = null, syncText = '', undoFn = null, toastT = 0;
   const toast = (msg, undo) => {
@@ -353,6 +372,38 @@
   const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
   const editLive = (fn) => { const s = L.active(D.sessions), id = current(s) && current(s).id; change('sessions', s, (c) => fn(c.items.find((i) => i.id === id), c)); };
 
+  // Rejoindre crée ma propre séance, avec les mêmes exercices.
+  const join = async (code) => {
+    const live = L.active(D.sessions);
+    if (live && live.team && live.team.code === code) return render();
+    if (live && L.stats(live).sets) return oops('Termine d’abord ta séance en cours, puis rejoins l’équipe.');
+    try {
+      const s = await T.join(code);
+      if (live) { if (live.team) T.quit(live.team.code); S.del('sessions', live.id); }
+      ui = { open: null, edit: null, draft: null, rest: null };
+      S.put('sessions', s); N.askNotifications();
+      if (sheet.open) sheet.close();
+      location.hash = 'seance'; render(); scrollTo(0, 0);
+      toast('C’est parti, vous êtes synchronisés.');
+    } catch (e) { oops(teamError(e)); }
+  };
+  // Dans la fenêtre du code si elle est ouverte : un message derrière elle serait grisé.
+  const oops = (msg) => { const p = $('#t-err'); if (sheet.open && p) p.textContent = msg; else toast(msg); };
+  const teamError = (e) => (e.code === 'unknown-code' ? 'Aucune séance avec ce code. Vérifie-le avec ton partenaire.'
+    : e.code === 'permission-denied' ? 'Cette séance en équipe n’est pas accessible.'
+      : 'Il faut du réseau pour se mettre en équipe. Réessaie dans un instant.');
+  const inviteLink = (code) => (N.on ? 'https://borisdavid.github.io/gym-app/' : location.origin + location.pathname) + '#rejoindre-' + code;
+  const teamSheet = (s) => {
+    const mates = T.mates();
+    openSheet(`<div class="row"><h2 class="grow">Séance en équipe</h2><button data-act="close">Fermer</button></div>
+      ${mates.length ? `<p style="margin-top:10px">Avec ${esc(mates.map((m) => m.name).join(', '))}</p>` : ''}
+      <p class="soft" style="margin-top:10px">Ton partenaire ouvre Encore Une, touche « Rejoindre la séance de quelqu’un » et tape ce code :</p>
+      <p class="code">${esc(s.team.code)}</p>
+      <button class="pri big" data-act="team-send">Envoyer l’invitation</button>
+      <p class="soft sm" style="margin-top:14px">Vous avez les mêmes exercices et vous voyez vos séries en direct. Chacun garde les siennes dans son carnet, qui reste privé.</p>
+      <button class="txt" data-act="team-quit" style="margin-top:8px">Continuer sans l’équipe</button>`);
+  };
+
   const file = (name, text) => {
     if (N.on) return N.save(name, text).then(() => toast('Sauvegarde enregistrée.'), (e) => { if (e.code !== 'cancelled') toast('La sauvegarde a échoué.'); });
     const a = document.createElement('a');
@@ -398,6 +449,36 @@
     },
     'start': (b) => { const p = D.programs[b.dataset.p]; begin(p, p.days.find((d) => d.id === b.dataset.d)); },
     'start-free': () => begin(null, null),
+    'invite': async (b) => {
+      const s = L.active(D.sessions);
+      if (s.team) return teamSheet(s);
+      b.disabled = true;
+      try {
+        const code = await T.create(s), now = D.sessions[s.id];
+        if (!now || now.status !== 'active') return T.quit(code);
+        change('sessions', now, (c) => { c.team = { code, gone: {} }; }); teamSheet(D.sessions[s.id]);
+      } catch (e) { b.disabled = false; toast(e.code === 'permission-denied' ? 'Les séances en équipe ne sont pas encore activées.' : teamError(e)); }
+    },
+    'team-send': async () => {
+      const { code } = L.active(D.sessions).team, text = 'Rejoins ma séance sur Encore Une avec le code ' + code + ' :';
+      if (navigator.share) return navigator.share({ text, url: inviteLink(code) }).catch(() => {});
+      try { await navigator.clipboard.writeText(text + ' ' + inviteLink(code)); sheet.close(); toast('Invitation copiée. Colle-la dans un message.'); }
+      catch { sheet.close(); toast('Copie impossible. Donne simplement le code ' + code + '.'); }
+    },
+    'team-quit': () => {
+      const s = L.active(D.sessions); sheet.close(); T.quit(s.team.code);
+      change('sessions', s, (c) => { delete c.team; }); toast('Tu continues sans l’équipe.');
+    },
+    'join': () => { openSheet(`<div class="row"><h2 class="grow">Rejoindre une séance</h2><button data-act="close">Fermer</button></div>
+      <label style="margin-top:14px">Code affiché sur le téléphone de ton partenaire<input id="t-code" class="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <p id="t-err" role="alert"></p>
+      <button class="pri big" data-act="join-ok" style="margin-top:14px">Rejoindre</button>`); $('#t-code').focus(); },
+    'join-ok': async (b) => {
+      const el = $('#t-code'), code = L.readCode(el.value);
+      el.classList.toggle('bad', !code);
+      if (!code) return;
+      b.disabled = true; await join(code); b.disabled = false;
+    },
     'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; if (sheet.open) sheet.close(); render(); scrollTo(0, 0); },
     'exos': () => { const s = L.active(D.sessions); openSheet(`<div class="row"><h2 class="grow">${esc(s.name)}</h2><button data-act="close">Fermer</button></div><div class="exolist">${exoList(s, current(s))}</div>`); },
     'extra': () => { ui.extra = current(L.active(D.sessions)).id; render(); },
@@ -443,15 +524,20 @@
       const s = L.active(D.sessions), it = current(s);
       pick('Remplacer ' + exo(it.exId).name, { first: [it.planned, ...it.alts].filter((x) => x !== it.exId), muscle: exo(it.planned).muscles[0], not: [it.exId] }, (x) => {
         ui.open = it.id; ui.edit = null; ui.draft = null;
-        editLive((i) => { i.exId = x; }); toast('Remplacé par ' + exo(x).name + '.', () => { ui.draft = null; editLive((i) => { i.exId = it.exId; }); });
+        const to = (id) => editLive((i) => { i.exId = id; L.touch(i, Date.now()); });
+        to(x); toast('Remplacé par ' + exo(x).name + '.', () => { ui.draft = null; ui.open = it.id; to(it.exId); });
       });
     },
     'item-open': (b) => { ui.item = ui.item === b.dataset.x ? null : b.dataset.x; render(); },
     'live-add': () => pick('Ajouter un exercice', {}, (x) => {
-      const i = L.toSessionItem(L.newItem(x)); ui.open = i.id; ui.edit = null;
+      const i = L.toSessionItem(L.newItem(x)); L.touch(i, Date.now()); ui.open = i.id; ui.edit = null;
       change('sessions', L.active(D.sessions), (c) => c.items.push(i));
     }),
-    'live-del': () => { const s = L.active(D.sessions); ui.open = null; editLive((i, c) => c.items.splice(c.items.indexOf(i), 1)); toast('Exercice retiré de la séance.', restore('sessions', s)); },
+    'live-del': () => { 
+      const it = current(L.active(D.sessions)), k = L.active(D.sessions).items.indexOf(it);
+      editLive((i, c) => L.dropItem(c, i, Date.now())); ui.open = null; render();
+      toast('Exercice retiré de la séance.', () => { const s = L.active(D.sessions); if (s) change('sessions', s, (c) => L.backItem(c, it, k, Date.now())); });
+    },
     'finish': () => {
       const s = L.active(D.sessions), t = L.stats(s), miss = s.items.filter((i) => !L.isFull(i)).length;
       openSheet(`<h2>Terminer la séance ?</h2><p style="margin:10px 0">${t.sets ? plural(t.sets, 'série') + ' notées.' : "Aucune série notée : la séance ne sera pas gardée."}
@@ -462,15 +548,15 @@
     },
     'finish-ok': () => {
       const s = L.active(D.sessions), note = $('#s-note'); sheet.close(); ui.rest = null; toastEl.hidden = true;
-      if (!L.stats(s).sets) { S.del('sessions', s.id); return render(); }
+      if (!L.stats(s).sets) { if (s.team) T.quit(s.team.code); S.del('sessions', s.id); return render(); }
       change('sessions', s, (c) => { c.items.forEach(L.closeSet); c.status = 'done'; c.endedAt = c.endedAt || Date.now(); c.note = note.value.trim(); }, true);
       location.hash = 'seance-' + s.id;
     },
-    'abandon': () => { const s = L.active(D.sessions); sheet.close(); ui.rest = null; S.del('sessions', s.id); render(); toast('Séance supprimée.', restore('sessions', s)); },
+    'abandon': () => { const s = L.active(D.sessions); sheet.close(); ui.rest = null; if (s.team) T.quit(s.team.code); S.del('sessions', s.id); render(); toast('Séance supprimée.', restore('sessions', s)); },
     'reopen': (b) => {
       if (L.active(D.sessions)) return toast("Termine d'abord la séance en cours.");
       ui = { open: null, edit: null, draft: null, rest: null };
-      change('sessions', D.sessions[b.dataset.s], (c) => { c.status = 'active'; }, true); location.hash = 'seance';
+      change('sessions', D.sessions[b.dataset.s], (c) => { c.status = 'active'; delete c.team; }, true); location.hash = 'seance';
     },
     'sess-del': (b) => { const s = D.sessions[b.dataset.s]; S.del('sessions', s.id); location.hash = 'historique'; toast('Séance supprimée.', restore('sessions', s)); },
     'more': () => { ui.more = (ui.more || 60) + 60; render(); },
@@ -575,6 +661,7 @@
     $('.sum', box).textContent = sum(it);
   });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 't-code') return $('[data-act=join-ok]').click();
     if (e.key !== 'Enter' || e.target.dataset.f !== 'draft') return;
     e.preventDefault(); if (e.target.id === 'w') { $('#r').focus(); $('#r').select(); } else $('[data-act=validate]').click();
   });
@@ -596,6 +683,10 @@
     if (user) {
       me = user; $('#who').textContent = (user.displayName || user.email || '?')[0].toUpperCase(); UI = 'muscu.ui.' + user.uid;
       try { Object.assign(ui, JSON.parse(localStorage.getItem(UI))); } catch { /* sans stockage */ }
+      T.init({ uid: user.uid, name: (user.displayName || '').trim().split(/\s+/)[0].slice(0, 30) || 'Partenaire', exo, known: (id) => D.exercises[id] || byId[id],
+        busy: typing, change: remote,
+        joined: (names) => toast(names.join(', ') + (names.length > 1 ? ' ont' : ' a') + ' rejoint la séance.'),
+        news: (n) => toast(n.to ? `${exo(n.from).name} : remplacé par ${exo(n.to).name}.` : n.on ? `Ajouté pour l’équipe : ${exo(n.on).name}.` : `Retiré pour l’équipe : ${exo(n.off).name}.`) });
       S.init({ key: 'muscu.v1.' + user.uid, connect: () => C.open(user.uid), change: remote, status });
     }
     render();

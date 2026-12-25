@@ -1,50 +1,13 @@
 // Parcours complet dans Chromium avec les émulateurs Firebase, donc avec les
 // vraies règles d'accès. Lancer :
 //   firebase emulators:exec --project demo-gym "node test/e2e.js [dossier de captures]"
-const { chromium } = require('playwright');
-const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const assert = require('node:assert/strict');
-const SITE = path.join(__dirname, '../site'), OUT = process.argv[2];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2' };
-
-// Documents d'une personne, lus directement dans l'émulateur.
-const val = (v) => ('mapValue' in v ? obj(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(val)
-  : 'integerValue' in v ? +v.integerValue : 'nullValue' in v ? null : Object.values(v)[0]);
-const obj = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]));
-const stored = async (uid, coll) => {
-  const r = await fetch(`http://127.0.0.1:8080/v1/projects/demo-gym/databases/(default)/documents/users/${uid}/${coll}?pageSize=300`, { headers: { authorization: 'Bearer owner' } });
-  return ((await r.json()).documents || []).map((d) => obj(d.fields));
-};
-
-async function device(browser, port, opts, init) {
-  const ctx = await browser.newContext(opts);
-  if (init) await ctx.addInitScript(init);
-  await ctx.addInitScript(() => { window.__GYM_EMULATOR = true; });
-  const page = await ctx.newPage();
-  page.errors = [];
-  page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(`http://localhost:${port}/`);
-  await page.waitForSelector('[data-act=login]');
-  return page;
-}
-const login = async (page, who) => {
-  const uid = await page.evaluate(async (who) => {
-    const token = JSON.stringify({ sub: who, email: who + '@example.com', email_verified: true });
-    return (await firebase.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(token))).user.uid;
-  }, who);
-  await page.waitForFunction(() => document.querySelector('#sync').dataset.state === 'Synchronisé');
-  return uid;
-};
+const { device, login, stored, start } = require('./outils.js');
+const OUT = process.argv[2];
 
 (async () => {
-  const server = http.createServer((q, r) => {
-    const f = path.join(SITE, q.url === '/' ? 'index.html' : q.url.split('?')[0]);
-    if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-    r.writeHead(200, { 'content-type': TYPES[path.extname(f)] }); r.end(fs.readFileSync(f));
-  }).listen(0);
-  const port = server.address().port;
-  const browser = await chromium.launch();
+  const { server, port, browser } = await start();
   const pc = await device(browser, port, { viewport: { width: 1280, height: 850 } });
   const tel = await device(browser, port, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
   const shot = async (p, n) => {

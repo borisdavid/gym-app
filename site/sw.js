@@ -3,7 +3,7 @@
 const VERSION = '__VERSION__';
 const CACHE = 'muscu-' + VERSION;
 const FILES = ['./', 'css/app.css', 'manifest.webmanifest', 'icons/192.png', 'icons/512.png',
-  'js/catalog.js', 'js/logic.js', 'js/config.js', 'js/native.js', 'js/cloud.js', 'js/store.js', 'js/app.js',
+  'js/catalog.js', 'js/logic.js', 'js/config.js', 'js/native.js', 'js/cloud.js', 'js/store.js', 'js/team.js', 'js/app.js',
   'vendor/firebase-app-compat.js', 'vendor/firebase-auth-compat.js', 'vendor/firebase-firestore-compat.js',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2',
   'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];

@@ -21,5 +21,12 @@
     doc: (path) => store.doc('users/' + uid + '/' + path),
     collection: (name) => store.collection('users/' + uid + '/' + name),
   });
-  root.GymCloud = { ready: !!config, watch, signIn, signOut: () => GymNative.signOut().then(() => auth.signOut()), open };
+  // Séances en équipe : un document partagé par code d'invitation.
+  const teams = {
+    doc: (code) => store.doc('teams/' + code),
+    transaction: (fn) => store.runTransaction(fn),
+    now: () => firebase.firestore.FieldValue.serverTimestamp(),
+    gone: () => firebase.firestore.FieldValue.delete(),
+  };
+  root.GymCloud = { teams, ready: !!config, watch, signIn, signOut: () => GymNative.signOut().then(() => auth.signOut()), open };
 })(this);
