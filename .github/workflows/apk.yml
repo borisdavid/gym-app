@@ -35,8 +35,6 @@ jobs:
           arch: x86_64
           profile: pixel_7
           script: node test/android.js
-      - run: for f in shots/*.png; do echo "IMG $f"; base64 -w 4000 $f | sed 's/^/B64 /'; done # PROVISOIRE
-        if: always()
       - uses: actions/upload-artifact@v7
         if: always() && github.ref_type == 'branch'
         with: { name: essai, path: shots }
