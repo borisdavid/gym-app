@@ -64,7 +64,6 @@ const login = async (page, who) => {
   await act(pc, 'prog-new'); await shot(pc, '1b-modeles-pc'); await act(pc, 'prog-empty');
   await pc.fill('#p-name', 'Force <b>été</b>');
   await act(pc, 'item-add'); await choose(pc, 'presse a cuisses');
-  await act(pc, 'item-open');
   await act(pc, 'alt-add'); await choose(pc, 'hack');
   await pc.locator('[data-f="i.repMin"]').fill('15'); await pc.locator('[data-f="i.repMin"]').blur();
   assert.equal(await pc.locator('[data-f="i.repMax"]').inputValue(), '15', 'max suit min');
@@ -145,6 +144,42 @@ const login = async (page, who) => {
   const vieux = (p) => pc.evaluate(async ([u, id]) => { const r = firebase.firestore().doc('users/' + u + '/programs/' + id);
     const d = (await r.get()).data(); return r.set({ ...d, updatedAt: 5 }).then(() => 'accepté', (e) => e.code); }, [uid, p.id]);
   assert.match(await vieux((await stored(uid, 'programs'))[0]), /permission-denied/);
+
+  // Types de séries : réglés dans le programme, guidés pendant la séance
+  const ty = await device(browser, port, { viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
+  const tid = await login(ty, 'types'); const text = (q) => ty.textContent(q);
+  await act(ty, 'prog-new'); await act(ty, 'prog-empty');
+  const add = async (q, type) => { await act(ty, 'item-add'); await choose(ty, q); await ty.selectOption('[data-f="i.type"]', type); };
+  await add('squat barre', 'top'); await ty.selectOption('[data-f="i.dropn"]', '1');
+  await ty.fill('[data-f="i.backs"]', '1'); await ty.fill('[data-f="i.back.repMin"]', '15'); await ty.locator('[data-f="i.back.repMin"]').blur();
+  assert.equal(await ty.inputValue('[data-f="i.back.repMax"]'), '15'); assert.equal(await ty.inputValue('[data-f="i.repMin"]'), '5');
+  assert.match(await text('.item.open .sum'), /Top set 5 à 8, puis 1 × 15 \+ 1 drop/);
+  await ty.locator('.item.open').scrollIntoViewIfNeeded(); await shot(ty, '11-type-top');
+  await add('pec deck', 'myo'); await ty.fill('[data-f="i.sets"]', '2');
+  assert.equal(await ty.locator('[data-f="i.dropn"]').count(), 0, 'pas de drop avec un myo match');
+  await shot(ty, '11-type-myo');
+  await add('curl machine', 'restpause'); await ty.selectOption('[data-f="i.pause"]', '45');
+  await ty.click('[data-tab=seance]'); await shot(ty, '11-accueil-types'); await act(ty, 'start');
+  const did = async (r, w) => { if (w) await ty.fill('#w', w); await ty.fill('#r', String(r)); await act(ty, 'validate'); };
+  const clock = async () => (await ty.locator('#rest').isVisible()) ? (await text('#rest .lbl')) + ' ' + (await text('#rest b')) : 'rien';
+  assert.match(await text('.entry'), /Top set.*Vise 5 à 8/s); await did(6, '100');
+  assert.match(await text('.entry'), /Back-off 1 sur 1.*Vise 15 reps/s); assert.equal(await ty.inputValue('#w'), '85');
+  await did(15); assert.match(await text('.entry'), /Drop 1 sur 1/); assert.equal(await clock(), 'rien', 'un drop part sans repos');
+  assert.equal(await ty.inputValue('#w'), '67,5'); await shot(ty, '12-drop'); await did(9);
+  assert.match(await text('h1'), /Pec deck/); assert.match(await text('.entry'), /RPE 9 à 10/); await did(14, '40');
+  assert.match(await text('.entry'), /Refais 14 reps/); await did(9);
+  assert.match(await text('.entry'), /Encore 5 reps.*Déjà 9 sur 14/s); assert.match(await clock(), /Pause.*0:1[45]/s);
+  assert.equal(await ty.locator('#w').count(), 0); await shot(ty, '12-myo'); await ty.reload(); await ty.waitForSelector('.entry');
+  assert.match(await text('.entry'), /Encore 5 reps/, 'la série en cours survit au rechargement'); await did(5);
+  assert.match(await text('h1'), /Curl machine/); await did(12, '30'); assert.match(await clock(), /Pause.*0:4[45]/s);
+  await act(ty, 'set-stop'); assert.match(await text('section'), /Toutes tes séries sont faites/);
+  await act(ty, 'finish'); await act(ty, 'finish-ok'); assert.equal(await ty.locator('#toast').isVisible(), false, 'plus rien à annuler une fois la séance finie'); await ty.waitForSelector('text=soulevés'); await shot(ty, '12-detail');
+  assert.match(await text('#main'), /85 kg × 15, puis 67,5 kg × 9/); assert.match(await text('#main'), /40 kg × 14 \(9\+5\)/);
+  await ty.waitForTimeout(900); await synced(ty);
+  assert.ok((await stored(tid, 'sessions'))[0].items.every((i) => i.sets.every((x) => !x.open)));
+  await ty.click('[data-tab=seance]'); await act(ty, 'start'); await did(6);
+  assert.equal(await ty.inputValue('#w'), '85'); assert.match(await text('.entry'), /Dernière fois : 85 kg × 15, puis 67,5 kg × 9/);
+  assert.deepEqual(ty.errors, []);
 
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
   const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {

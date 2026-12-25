@@ -84,3 +84,70 @@ test("exercice suivant : d'abord après, puis un oublié, sinon rien", () => {
   assert.equal(L.nextItem([it('a', 0), it('b', 0), it('c', 1)], 'b').id, 'a');
   assert.equal(L.nextItem([it('a', 1), it('b', 0)], 'b'), null);
 });
+
+const live = (type, more) => {
+  const i = L.newItem('p'); L.setType(i, type); Object.assign(i, more);
+  return L.toSessionItem(i);
+};
+
+test('top set puis back-off : charge allégée, puis celle de la dernière fois', () => {
+  const i = live('top');
+  assert.equal(i.target, 3);
+  assert.equal(L.record(i, { w: 100, r: 6 }, 1), 'rest');
+  assert.deepEqual(L.prefill(i, null), { w: 85, r: 8 });
+  assert.deepEqual(L.goal(i, 1), { repMin: 8, repMax: 12 });
+  const last = { sets: [{ x: 'p', w: 100, r: 5, k: 'top' }, { x: 'p', w: 80, r: 11, k: 'back' }] };
+  assert.deepEqual(L.prefill(i, last), { w: 80, r: 11 });
+  // charge du top set différente aujourd'hui : le back-off la suit
+  last.sets[0].w = 95;
+  assert.equal(L.prefill(i, last).w, 85);
+  // la dernière fois était en séries classiques : pas de back-off à la charge du top set
+  assert.equal(L.prefill(i, { sets: [set('p', 100, 8), set('p', 100, 8)] }).w, 85);
+});
+
+test('rest-pause : pauses courtes jusqu\'au total, ou arrêt choisi', () => {
+  const i = live('restpause', { sets: 2 });
+  assert.equal(L.record(i, { w: 50, r: 12 }, 1), 'pause');
+  assert.equal(L.isFull(i), false);
+  assert.deepEqual(L.prefill(i, null), { w: 50, r: 6 });
+  assert.equal(L.record(i, { w: 50, r: 5 }, 2), 'pause');
+  assert.equal(L.prefill(i, null).r, 3);
+  assert.equal(L.record(i, { w: 50, r: 3 }, 3), 'rest');
+  assert.equal(L.fmtSet(i.sets[0]), '50 kg × 20 (12+5+3)');
+  L.record(i, { w: 50, r: 10 }, 4); L.closeSet(i);
+  assert.equal(L.isFull(i), true);
+});
+
+test('myo match : chaque série refait les reps de la première', () => {
+  const i = live('myo');
+  assert.equal(L.record(i, { w: 40, r: 15 }, 1), 'rest', 'la première est une série normale');
+  assert.deepEqual(L.goal(i, 1), { repMin: 15, repMax: 15 });
+  assert.deepEqual(L.prefill(i, null), { w: 40, r: 15 });
+  assert.equal(L.record(i, { w: 40, r: 9 }, 2), 'pause');
+  assert.equal(L.record(i, { w: 40, r: 6 }, 3), 'rest');
+  assert.equal(L.record(i, { w: 40, r: 15 }, 4), 'rest');
+  assert.equal(L.isFull(i), true);
+});
+
+test('drop set : seulement sur la dernière série, ou sur chacune', () => {
+  const i = live('straight', { sets: 2, drop: { n: 2, pct: 20, each: false } });
+  assert.equal(L.record(i, { w: 60, r: 10 }, 1), 'rest');
+  assert.equal(L.record(i, { w: 60, r: 10 }, 2), 'drop');
+  assert.deepEqual(L.prefill(i, null), { w: 47.5, r: 6 });
+  assert.equal(L.record(i, { w: 47.5, r: 7 }, 3), 'drop');
+  assert.equal(L.record(i, { w: 37.5, r: 6 }, 4), 'rest');
+  assert.equal(L.isFull(i), true);
+  assert.equal(L.fmtSet(i.sets[1]), '60 kg × 10, puis 47,5 kg × 7, puis 37,5 kg × 6');
+  assert.equal(L.stats({ items: [i], startedAt: 0 }).volume, 600 + 600 + 47.5 * 7 + 37.5 * 6);
+  const t = live('top', { drop: { n: 1, pct: 20, each: true } });
+  assert.equal(L.record(t, { w: 100, r: 5 }, 1), 'rest', 'jamais après le top set');
+  assert.equal(L.record(t, { w: 85, r: 10 }, 2), 'drop');
+});
+
+test('changer de type retire les réglages devenus inutiles', () => {
+  const i = L.newItem('p'); i.drop = { n: 1, pct: 20 };
+  L.setType(i, 'top'); assert.ok(i.back && i.drop);
+  L.setType(i, 'myo'); assert.ok(!i.back && !i.drop && i.pause === 15);
+  // un exercice d'avant les types reste classique
+  assert.equal(L.summary({ sets: 3, repMin: 8, repMax: 12 }), '3 × 8 à 12 reps');
+});

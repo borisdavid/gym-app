@@ -20,6 +20,10 @@ Sous `users/<uid>/`, trois collections, un document par élément, chacun avec `
 - `sessions` : chaque série porte son exercice (`x`), son poids, ses reps et son heure.
   Une machine de remplacement a donc son propre historique.
 
+Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `type` (`straight` si absent, `top`,
+`restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle
+(`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
+
 Mensurations et poids iront dans une nouvelle collection ; graphiques et conseils se calculent depuis `sessions`.
 
 ## Tests

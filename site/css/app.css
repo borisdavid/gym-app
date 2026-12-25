@@ -91,7 +91,9 @@ label>input,label>textarea,label>select{margin-top:4px}
 .range{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:4px}
 summary{cursor:pointer;font-weight:600;min-height:44px;padding:10px 0}
 .nums{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,4fr) minmax(0,3fr);gap:10px}
+.nums.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .nums input{text-align:center}
+.nums select{padding-inline:8px}
 .day{background:var(--panel);border-radius:12px;padding:16px;margin-top:18px}
 .name{font:700 26px/1.1 "Barlow Condensed",sans-serif}
 

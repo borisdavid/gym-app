@@ -23,7 +23,8 @@
     return n <= 0 ? "aujourd'hui" : n === 1 ? 'hier' : 'il y a ' + n + ' jours';
   };
   const plural = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
-  const reps = (i) => (i.repMin === i.repMax ? i.repMin : i.repMin + ' à ' + i.repMax) + ' reps';
+  const reps = (g) => L.span(g) + ' reps';
+  const prefill = (it, last) => L.prefill(it, last, exo(it.exId).step || 2.5);
   const muscles = (id) => exo(id).muscles.join(', ');
   const plates = (n, total) => '<span class="plates" aria-hidden="true">' +
     Array.from({ length: Math.max(n, total) }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('') + '</span>';
@@ -58,7 +59,7 @@
     return `<section class="hero"><div class="wrap"><p class="soft">${esc(next.program.name)}, prochaine séance</p>
       <h1>${esc(next.day.name)}</h1>${barbell(next.day.items.length)}
       <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>
-      <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${i.sets} × ${reps(i)}</span></li>`).join('')}</ul>
+      <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${esc(L.summary(i))}</span></li>`).join('')}</ul>
       ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
       ${upd ? `<div class="wrap gap"><a class="btn" href="${upd}">Mettre l'application à jour</a></div>` : ''}
       <details class="wrap gap"><summary>Faire une autre séance</summary><div class="list">
@@ -72,7 +73,7 @@
   };
 
   const current = (s) => s.items.find((i) => i.id === ui.open) ||
-    s.items.find((i) => i.sets.length < i.target) || s.items[s.items.length - 1];
+    s.items.find((i) => !L.isFull(i)) || s.items[s.items.length - 1];
 
   const exoList = (s, it) => s.items.map((i) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
     aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`).join('') +
@@ -90,7 +91,7 @@
   const panel = (s, it) => {
     const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s);
     const editing = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
-    const full = it.sets.length >= it.target && editing < 0 && ui.extra !== it.id;
+    const full = L.isFull(it) && editing < 0 && ui.extra !== it.id;
     const next = L.nextItem(s.items, it.id);
     return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
       <h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
@@ -99,8 +100,23 @@
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
-      ${full || editing >= 0 ? '' : `<div class="row"><button class="txt" data-act="swap">Machine prise ? Remplacer</button>
+      ${full || editing >= 0 || L.openSet(it) ? '' : `<div class="row"><button class="txt" data-act="swap">Machine prise ? Remplacer</button>
         ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}</div>`}</section>`;
+  };
+
+  // Titre, objectif et consigne de la série à faire, selon son type.
+  const guide = (it) => {
+    const o = L.openSet(it), n = o ? it.sets.length - 1 : it.sets.length, k = L.role(it, n), g = L.goal(it, n);
+    const name = k === 'top' ? 'Top set' : k === 'back' ? `Back-off ${n} sur ${it.target - 1}`
+      : `Série ${n + 1}${n < it.target ? ' sur ' + it.target : ''}`;
+    if (o && o.open === 'drop') return { title: `Drop ${o.drops.length + 1} sur ${it.drop.n}`, aim: 'À l’échec', tip: 'Baisse la charge et repars tout de suite.', stop: 'Passer' };
+    if (o) return { title: name, aim: `Encore ${g.repMax - o.r} reps`, tip: `Déjà ${o.r} sur ${g.repMax}. Pause de ${it.pause} s, puis continue.`, stop: 'J’arrête cette série ici' };
+    if (k === 'top') return { title: name, aim: 'Vise ' + reps(g), tip: 'Ta série la plus lourde.' };
+    if (k === 'back') return { title: name, aim: 'Vise ' + reps(g), tip: 'Plus léger, plus de reps.' };
+    if (k === 'rp') return { title: name, aim: 'Total ' + reps(g), tip: `Quand tu bloques, valide : ${it.pause} s de pause, puis tu continues.` };
+    if (k === 'max') return { title: name, aim: 'Vise ' + reps(g), tip: 'Au maximum : RPE 9 à 10.' };
+    if (k === 'match') return { title: name, aim: `Refais ${g.repMax} reps`, tip: `Si tu bloques, valide : ${it.pause} s de pause, puis tu continues.` };
+    return { title: name, aim: 'Vise ' + reps(g), tip: '' };
   };
 
   const sayDraft = () => {
@@ -108,23 +124,27 @@
     return w ? `Valider ${fmt(w)} kg × ${r}` : `Valider ${r} reps sans poids`;
   };
 
-  // Saisie d'une série. k < 0 : nouvelle série, sinon correction de la série k.
+  // Saisie d'une série. k < 0 : ce qui est à faire, sinon correction de la série k.
   const entry = (s, it, k, last) => {
-    const key = [s.id, it.id, it.exId, k, k < 0 ? it.sets.length : ''].join(':');
+    const o = k < 0 ? L.openSet(it) : null;
+    const key = [s.id, it.id, it.exId, k, it.sets.length, o ? o.open + (o.parts || o.drops).length : ''].join(':');
     if (!ui.draft || ui.draft.key !== key) {
-      const v = k < 0 ? L.prefill(it, last) : it.sets[k];
+      const v = k < 0 ? prefill(it, last) : it.sets[k];
       ui.draft = { key, w: fmt(v.w), r: fmt(v.r) };
     }
-    const n = it.sets.filter((x) => x.x === it.exId).length;
-    const ref = last && last.sets[n];
+    const g = k < 0 ? guide(it) : { title: 'Corriger la série ' + (k + 1), aim: '', tip: '' };
+    const ref = k < 0 && !o && last && last.sets[it.sets.filter((x) => x.x === it.exId).length];
+    const first = k < 0 && !last && !it.sets.length && `Première fois : prends un poids que tu peux soulever ${L.span(it)} fois.`;
     const f = (id, label, val) => `<label for="${id}">${label}</label><div class="step"><button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button>
       <input id="${id}" data-f="draft" inputmode="${id === 'w' ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(val)}" ${id === 'w' ? 'placeholder="0"' : ''}>
       <button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
-    return `<div class="entry"><div class="row"><h2 class="grow">${k < 0 ? `Série ${it.sets.length + 1}${it.sets.length < it.target ? ' sur ' + it.target : ''}` : 'Corriger la série ' + (k + 1)}</h2>
-        <span class="target">Vise ${reps(it)}</span></div>
-      ${k >= 0 ? '' : `<p class="soft">${ref ? 'Dernière fois : ' + esc(L.fmtSet(ref)) : last || it.sets.length ? '' : `Première fois : prends un poids que tu peux soulever ${it.repMin === it.repMax ? it.repMin : it.repMin + ' à ' + it.repMax} fois.`}</p>`}
-      ${f('w', 'Poids en kg', ui.draft.w)}${f('r', 'Répétitions', ui.draft.r)}
+    // Après une courte pause, la charge n'a pas changé : on ne demande que les reps.
+    const same = o && o.open === 'pause';
+    return `<div class="entry"><div class="row"><h2 class="grow">${g.title}</h2><span class="target">${g.aim}</span></div>
+      ${[g.tip, ref ? 'Dernière fois : ' + L.fmtSet(ref) : first].filter(Boolean).map((t) => `<p class="soft">${esc(t)}</p>`).join('')}
+      ${same ? '' : f('w', 'Poids en kg', ui.draft.w)}${f('r', same ? 'Reps depuis la pause' : 'Répétitions', ui.draft.r)}
       <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? esc(sayDraft()) : 'Enregistrer'}</button>
+      ${g.stop ? `<button class="txt" data-act="set-stop" style="margin-top:8px">${g.stop}</button>` : ''}
       ${k < 0 ? '' : `<div class="row" style="margin-top:8px"><button class="txt" data-act="set-del" data-k="${k}">Supprimer la série</button><button class="txt" data-act="set-cancel">Fermer</button></div>`}</div>`;
   };
 
@@ -151,25 +171,41 @@
       <button class="txt" data-act="prog-del">Supprimer le programme</button></div>
     <p class="soft sm" style="margin-top:12px">Tout est enregistré au fur et à mesure.</p></div>`;
 
+  const sum = (i) => L.summary(i) + ', repos ' + L.fmtRest(i.rest);
   // Une ligne par exercice ; les réglages n'apparaissent que pour celui qu'on touche.
-  const item = (d, i, ii) => {
+  const item = (day, i, ii) => {
     const open = ui.item === i.id;
     const head = `<button class="line" data-act="item-open" data-x="${i.id}" aria-expanded="${open}"><b>${esc(exo(i.exId).name)}</b>
-      <span>${i.sets} × ${reps(i)}, repos ${L.fmtRest(i.rest)}</span></button>`;
+      <span class="sum">${esc(sum(i))}</span></button>`;
     if (!open) return `<div class="item" data-i="${ii}">${head}</div>`;
-    const n = (f, label) => `<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${i[f]}" aria-label="${label}">`;
-    const rests = [...new Set([0, 30, 45, 60, 90, 120, 150, 180, 240, 300, i.rest])].sort((a, b) => a - b);
+    const get = (f) => f.split('.').reduce((o, k) => o[k], i), t = L.typeOf(i), T = L.TYPES;
+    const n = (f, label) => `<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${get(f)}" aria-label="${label}">`;
+    const pickOne = (f, label, list, say) => `<label>${label}<select id="${f}-${i.id}" data-f="i.${f}">${[...new Set([...list, get(f)])].sort((a, b) => a - b)
+      .map((v) => `<option value="${v}" ${v === get(f) ? 'selected' : ''}>${say(v)}</option>`).join('')}</select></label>`;
+    const range = (label, pre = '') => `<div><span class="soft sm">${label}</span><div class="range">${n(pre + 'repMin', label + ', minimum')}<span>à</span>${n(pre + 'repMax', label + ', maximum')}</div></div>`;
+    const rest = pickOne('rest', 'Repos', [0, 30, 45, 60, 90, 120, 150, 180, 240, 300], (r) => (r ? L.fmtRest(r) : 'Aucun'));
+    const pct = (v) => '−' + v + ' %';
+    const fields = t === 'top'
+      ? `<div class="nums two">${range('Top set, reps')}${rest}</div><div class="nums">${n2()}${range('Back-off, reps', 'back.')}${pickOne('back.pct', 'Charge', [5, 10, 15, 20, 25, 30], pct)}</div>`
+      : `<div class="nums"><label>Séries${n('sets', 'Séries')}</label>${range({ restpause: 'Reps au total', myo: 'Reps, 1re série' }[t] || 'Reps visées')}${rest}</div>
+        ${i.pause ? `<div class="nums two">${pickOne('pause', 'Pause dans la série', t === 'myo' ? [5, 10, 15, 20, 25, 30] : [15, 20, 30, 35, 40, 45, 60], (v) => v + ' s')}</div>` : ''}`;
+    function n2() { return `<label>Back-off<input id="backs-${i.id}" data-f="i.backs" inputmode="numeric" autocomplete="off" value="${i.sets - 1}" aria-label="Nombre de séries back-off"></label>`; }
+    const d = L.canDrop(i) ? `<div class="nums two"><label>Drop set<select id="dropn-${i.id}" data-f="i.dropn">${[0, 1, 2, 3, 4, 5].map((v) =>
+        `<option value="${v}" ${v === (i.drop ? i.drop.n : 0) ? 'selected' : ''}>${v ? plural(v, 'baisse') : 'Sans'}</option>`).join('')}</select></label>
+      ${i.drop ? `${pickOne('drop.pct', 'Charge à chaque baisse', [10, 15, 20, 25, 30, 40], pct)}</div>
+        <label>Drop set sur<select id="each-${i.id}" data-f="i.dropeach"><option value="0">${t === 'top' ? 'Le dernier back-off' : 'La dernière série'}</option><option value="1" ${i.drop.each ? 'selected' : ''}>${t === 'top' ? 'Chaque back-off' : 'Chaque série'}</option></select></label>` : '</div>'}` : '';
     return `<div class="item open stack" data-i="${ii}">${head}
       <p class="soft sm">${esc(muscles(i.exId))}</p>
-      <div class="nums"><label>Séries${n('sets', 'Séries')}</label><div><span class="soft sm">Reps visées</span><div class="range">${n('repMin', 'Reps minimum')}<span>à</span>${n('repMax', 'Reps maximum')}</div></div>
-        <label>Repos<select id="rest-${i.id}" data-f="i.rest">${rests.map((r) => `<option value="${r}" ${r === i.rest ? 'selected' : ''}>${r ? L.fmtRest(r) : 'Aucun'}</option>`).join('')}</select></label></div>
+      <label>Type de séries<select id="type-${i.id}" data-f="i.type">${Object.entries(T).map(([k, v]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+      <p class="soft sm" style="margin-top:4px">${T[t].hint}</p>
+      ${fields}${d}
       <label>Commentaire<textarea id="note-${i.id}" data-f="i.note" rows="1" placeholder="Réglage du siège, prise">${esc(i.note)}</textarea></label>
       <div><span class="soft sm">Si la machine est prise</span><div class="tags" style="margin-top:4px">
         ${i.alts.map((a, k) => `<button data-act="alt-del" data-k="${k}" aria-label="Retirer ${esc(exo(a).name)}">${esc(exo(a).name)} ×</button>`).join('')}
         <button data-act="alt-add">Ajouter</button></div></div>
       <div class="row"><button data-act="item-change">Changer</button><button data-act="exo-edit" data-x="${esc(i.exId)}">Nom et muscles</button>
         <button class="ico" data-act="item-up" ${ii ? '' : 'disabled'} aria-label="Monter">↑</button>
-        <button class="ico" data-act="item-down" ${ii < d.items.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button>
+        <button class="ico" data-act="item-down" ${ii < day.items.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button>
         <button class="txt" data-act="item-del">Retirer</button></div></div>`;
   };
 
@@ -277,13 +313,14 @@
   // « Presse à cuisses, série 2 sur 3 : 60 kg × 10 », pour l'écran verrouillé.
   const upcoming = (s) => {
     const it = current(s);
-    if (!it || it.sets.length >= it.target) return 'Au suivant';
-    const v = L.prefill(it, L.lastPerf(D.sessions, it.exId, s));
-    return `${exo(it.exId).name}, série ${it.sets.length + 1} sur ${it.target}` + (v.w ? ' : ' + L.fmtSet(v) : '');
+    if (!it || L.isFull(it)) return 'Au suivant';
+    const v = prefill(it, L.lastPerf(D.sessions, it.exId, s)), g = guide(it);
+    if (L.openSet(it)) return exo(it.exId).name + ' : ' + g.aim.toLowerCase();
+    return `${exo(it.exId).name}, ${g.title.toLowerCase()}` + (v.w ? ' : ' + L.fmtSet(v) : '');
   };
   const tick = () => {
     const live = L.active(D.sessions), el = $('#elapsed'), r = ui.rest;
-    N.follow(!!live, r && live && r.s === live.id && Date.now() - r.end < 600000 ? { end: r.end, title: 'Repos', text: upcoming(live) } : null);
+    N.follow(!!live, r && live && r.s === live.id && Date.now() - r.end < 600000 ? { end: r.end, title: r.pause ? 'Pause' : 'Repos', text: upcoming(live) } : null);
     if (el && live) { const m = Math.floor((Date.now() - live.startedAt) / 60000); el.textContent = m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); }
     restEl.hidden = !(r && live && r.s === live.id && Date.now() - r.end < 600000);
     if (restEl.hidden) return;
@@ -291,7 +328,7 @@
     if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5 && !N.on) beep(); }
     restEl.classList.toggle('over', over);
     const it = current(live);
-    $('.lbl', restEl).textContent = (over ? 'C’est reparti' : 'Repos') + (it ? ' : ' + exo(it.exId).name : '');
+    $('.lbl', restEl).textContent = (over ? 'C’est reparti' : r.pause ? 'Pause' : 'Repos') + (it ? ' : ' + exo(it.exId).name : '');
     $('b', restEl).textContent = over ? '' : L.clock(left);
     $('.bar i', restEl).style.width = Math.max(0, Math.min(100, (left / r.total) * 100)) + '%';
     $('[data-act=rest-stop]', restEl).textContent = over ? 'OK' : 'Passer';
@@ -320,6 +357,18 @@
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  // Suite d'une série : pause courte, drop sans repos, ou repos. L'exercice fini, on enchaîne seul.
+  const advance = (before, c, i, then) => {
+    const next = then === 'rest' && L.isFull(i) ? L.nextItem(c.items, i.id) : null;
+    const secs = then === 'pause' ? i.pause : then === 'rest' && (!L.isFull(i) || next) ? i.rest : 0;
+    ui.rest = secs ? { s: c.id, end: Date.now() + secs * 1000, total: secs, pause: then === 'pause' } : null;
+    ui.edit = null; ui.draft = null; if (!L.openSet(i)) ui.extra = null;
+    ui.open = next ? next.id : i.id;
+    S.put('sessions', c); render();
+    if (!next) return;
+    scrollTo(0, 0);
+    toast(exo(i.exId).name + ' : terminé.', () => { ui.open = i.id; ui.rest = null; ui.draft = null; S.put('sessions', copy(before)); render(); });
   };
   const relabel = () => { const b = $('[data-act=validate]'); if (b && +b.dataset.k < 0) b.textContent = sayDraft(); };
   const acts = {
@@ -358,28 +407,24 @@
       inp.classList.remove('bad'); ui.draft[b.dataset.t] = inp.value; saveUi(); relabel();
     },
     'validate': (b) => {
-      const wi = $('#w'), ri = $('#r');
-      const w = wi.value.trim() === '' ? 0 : L.parseNum(wi.value), r = L.parseNum(ri.value);
+      const wi = $('#w'), ri = $('#r'), typed = wi ? wi.value : ui.draft.w;
+      const w = typed.trim() === '' ? 0 : L.parseNum(typed), r = L.parseNum(ri.value);
       const okR = r != null && r > 0 && Number.isInteger(r);
-      wi.classList.toggle('bad', w == null); ri.classList.toggle('bad', !okR);
+      if (wi) wi.classList.toggle('bad', w == null); ri.classList.toggle('bad', !okR);
       if (w == null || !okR) return toast(w == null ? 'Le poids doit être un nombre, par exemple 62,5.' : 'Indique un nombre entier de répétitions.');
       const k = +b.dataset.k, s = L.active(D.sessions), it = current(s);
-      ui.open = it.id;
-      // Dernière série prévue : on enchaîne seul sur l'exercice suivant.
-      const last = k < 0 && it.sets.length + 1 >= it.target;
-      const next = last ? L.nextItem(s.items, it.id) : null;
-      const pause = it.rest && (!last || next);
-      if (k < 0) {
-        try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
-        ui.rest = pause ? { s: s.id, end: Date.now() + it.rest * 1000, total: it.rest } : null;
-      }
-      ui.edit = null; ui.extra = null; ui.draft = null;
       if (document.activeElement) document.activeElement.blur();
-      editLive((i) => { if (k < 0) i.sets.push({ x: i.exId, w, r, at: Date.now() }); else Object.assign(i.sets[k], { w, r }); });
-      if (next) {
-        ui.open = next.id; render(); scrollTo(0, 0);
-        toast(exo(it.exId).name + ' : terminé.', () => { ui.open = it.id; ui.rest = null; ui.draft = null; S.put('sessions', copy(s)); render(); });
+      if (k >= 0) {
+        ui.edit = null; ui.draft = null; ui.open = it.id;
+        return editLive((i) => { const t = i.sets[k]; if (t.r !== r && t.parts) { if (t.open) t.parts = [r]; else delete t.parts; } Object.assign(t, { w, r }); });
       }
+      try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
+      const c = copy(s), i = c.items.find((x) => x.id === it.id);
+      advance(s, c, i, L.record(i, { w, r }, Date.now()));
+    },
+    'set-stop': () => {
+      const s = L.active(D.sessions), c = copy(s), i = c.items.find((x) => x.id === current(s).id);
+      L.closeSet(i); advance(s, c, i, 'rest');
     },
     'set-edit': (b) => { ui.edit = { i: current(L.active(D.sessions)).id, k: +b.dataset.k }; render(); },
     'set-cancel': () => { ui.edit = null; render(); },
@@ -401,7 +446,7 @@
     }),
     'live-del': () => { const s = L.active(D.sessions); ui.open = null; editLive((i, c) => c.items.splice(c.items.indexOf(i), 1)); toast('Exercice retiré de la séance.', restore('sessions', s)); },
     'finish': () => {
-      const s = L.active(D.sessions), t = L.stats(s), miss = s.items.filter((i) => i.sets.length < i.target).length;
+      const s = L.active(D.sessions), t = L.stats(s), miss = s.items.filter((i) => !L.isFull(i)).length;
       openSheet(`<h2>Terminer la séance ?</h2><p style="margin:10px 0">${t.sets ? plural(t.sets, 'série') + ' notées.' : "Aucune série notée : la séance ne sera pas gardée."}
         ${t.sets && miss ? `Il reste des séries prévues sur ${plural(miss, 'exercice')}.` : ''}</p>
         ${t.sets ? `<label>Commentaire<textarea id="s-note" rows="2">${esc(s.note)}</textarea></label>` : ''}
@@ -409,9 +454,9 @@
         <div class="row"><button data-act="close" class="grow">Continuer la séance</button>${t.sets ? '<button class="txt" data-act="abandon">Supprimer la séance</button>' : ''}</div></div>`);
     },
     'finish-ok': () => {
-      const s = L.active(D.sessions), note = $('#s-note'); sheet.close(); ui.rest = null;
+      const s = L.active(D.sessions), note = $('#s-note'); sheet.close(); ui.rest = null; toastEl.hidden = true;
       if (!L.stats(s).sets) { S.del('sessions', s.id); return render(); }
-      change('sessions', s, (c) => { c.status = 'done'; c.endedAt = c.endedAt || Date.now(); c.note = note.value.trim(); }, true);
+      change('sessions', s, (c) => { c.items.forEach(L.closeSet); c.status = 'done'; c.endedAt = c.endedAt || Date.now(); c.note = note.value.trim(); }, true);
       location.hash = 'seance-' + s.id;
     },
     'abandon': () => { const s = L.active(D.sessions); sheet.close(); ui.rest = null; S.del('sessions', s.id); render(); toast('Séance supprimée.', restore('sessions', s)); },
@@ -444,7 +489,7 @@
     'day-add': () => change('programs', prog(), (p) => p.days.push({ id: L.uid(), name: 'Séance ' + String.fromCharCode(65 + p.days.length % 26), items: [] })),
     'day-up': (b) => { const { d } = at(b); change('programs', prog(), (p) => swap(p.days, d, d - 1)); },
     'day-del': (b) => { const p = prog(), { d } = at(b); change('programs', p, (c) => c.days.splice(d, 1)); toast('Séance supprimée du programme.', restore('programs', p)); },
-    'item-add': (b) => { const { d } = at(b); pick('Ajouter un exercice', {}, (x) => change('programs', prog(), (p) => p.days[d].items.push(L.newItem(x)))); },
+    'item-add': (b) => { const { d } = at(b); pick('Ajouter un exercice', {}, (x) => { const i = L.newItem(x); ui.item = i.id; change('programs', prog(), (p) => p.days[d].items.push(i)); }); },
     'item-up': (b) => { const { d, i } = at(b); change('programs', prog(), (p) => swap(p.days[d].items, i, i - 1)); },
     'item-down': (b) => { const { d, i } = at(b); change('programs', prog(), (p) => swap(p.days[d].items, i, i + 1)); },
     'item-del': (b) => { const p = prog(), { d, i } = at(b); change('programs', p, (c) => c.days[d].items.splice(i, 1)); toast('Exercice retiré.', restore('programs', p)); },
@@ -477,20 +522,31 @@
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
-  const LIMITS = { sets: [1, 20], repMin: [1, 100], repMax: [1, 100], rest: [0, 900] };
+  const LIMITS = { sets: [1, 20], backs: [1, 19], repMin: [1, 100], repMax: [1, 100], rest: [0, 900], pause: [5, 120], pct: [5, 60], dropn: [0, 5], dropeach: [0, 1] };
+  const setField = (o, path, v) => { const ks = path.split('.'), k = ks.pop(); ks.reduce((x, y) => x[y], o)[k] = v; };
+  // Ces choix changent les réglages affichés.
+  const SHAPE = {
+    type: (i, v) => L.setType(i, v),
+    dropn: (i, v) => { if (v) i.drop = { pct: 20, each: false, ...i.drop, n: v }; else delete i.drop; },
+  };
   document.addEventListener('input', (e) => {
     const el = e.target, f = el.dataset.f;
     if (f === 'q') return found();
     if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); relabel(); return saveUi(); }
     if (!f || !prog()) return;
-    const [k, name] = f.split('.'), { d, i } = at(el), lim = LIMITS[name];
+    const k = f[0], name = f.slice(2), { d, i } = at(el), lim = LIMITS[name.split('.').pop()];
     let v = el.value;
     if (lim) {
       v = L.parseNum(v);
       const ok = Number.isInteger(v) && v >= lim[0] && v <= lim[1];
       el.classList.toggle('bad', !ok); if (!ok) return;
     }
-    change('programs', prog(), (p) => { (k === 'p' ? p : k === 'd' ? p.days[d] : p.days[d].items[i])[name] = v; }, true);
+    if (SHAPE[name]) return change('programs', prog(), (p) => SHAPE[name](p.days[d].items[i], v));
+    change('programs', prog(), (p) => {
+      const o = k === 'p' ? p : k === 'd' ? p.days[d] : p.days[d].items[i];
+      if (name === 'backs') o.sets = v + 1; else if (name === 'dropeach') o.drop.each = !!v; else setField(o, name, v);
+    }, true);
+    if (k === 'i') $('.sum', el.closest('.item')).textContent = sum(prog().days[d].items[i]);
   });
   // En quittant un champ : une valeur refusée reprend l'ancienne, et min ≤ max.
   document.addEventListener('change', async (e) => {
@@ -499,12 +555,17 @@
       catch { toast("Ce fichier n'est pas une sauvegarde d’Encore Une."); }
       return;
     }
-    const el = e.target, name = (el.dataset.f || '').split('.')[1];
-    if (!LIMITS[name] || !prog()) return;
-    const { d, i } = at(el), t = prog().days[d].items[i];
-    if (t.repMin > t.repMax) change('programs', prog(), (p) => { const x = p.days[d].items[i]; if (name === 'repMin') x.repMax = x.repMin; else x.repMin = x.repMax; }, true);
-    const now = prog().days[d].items[i];
-    for (const n of Object.keys(LIMITS)) { const inp = document.getElementById(n + '-' + now.id); inp.value = now[n]; inp.classList.remove('bad'); }
+    const el = e.target, name = (el.dataset.f || '').slice(2);
+    if (el.tagName !== 'INPUT' || !/^(sets|backs|(back\.)?rep(Min|Max))$/.test(name) || !prog()) return;
+    const { d, i } = at(el), path = name.startsWith('back.') ? 'back' : null, side = (it) => (path ? it.back : it);
+    const t = side(prog().days[d].items[i]);
+    if (t.repMin > t.repMax) change('programs', prog(), (p) => { const x = side(p.days[d].items[i]); if (name.endsWith('repMin')) x.repMax = x.repMin; else x.repMin = x.repMax; }, true);
+    const it = prog().days[d].items[i], box = el.closest('.item');
+    for (const inp of box.querySelectorAll('input[data-f]')) {
+      const f = inp.dataset.f.slice(2);
+      inp.value = f === 'backs' ? it.sets - 1 : f.split('.').reduce((o, k) => o[k], it); inp.classList.remove('bad');
+    }
+    $('.sum', box).textContent = sum(it);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.target.dataset.f !== 'draft') return;
