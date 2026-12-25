@@ -9,7 +9,9 @@
     if (test) { auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true }); store.useEmulator('127.0.0.1', 8080); }
   }
   const watch = (cb) => (auth ? auth.onAuthStateChanged(cb) : setTimeout(cb, 0, null));
-  const signIn = () => {
+  const signIn = async () => {
+    // Google refuse sa fenêtre web dans une appli : Android fournit le compte.
+    if (GymNative.on) return auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(await GymNative.signIn(config.webClientId)));
     const p = new firebase.auth.GoogleAuthProvider();
     p.setCustomParameters({ prompt: 'select_account' });
     return auth.signInWithPopup(p);
@@ -19,5 +21,5 @@
     doc: (path) => store.doc('users/' + uid + '/' + path),
     collection: (name) => store.collection('users/' + uid + '/' + name),
   });
-  root.GymCloud = { ready: !!config, watch, signIn, signOut: () => auth.signOut(), open };
+  root.GymCloud = { ready: !!config, watch, signIn, signOut: () => GymNative.signOut().then(() => auth.signOut()), open };
 })(this);

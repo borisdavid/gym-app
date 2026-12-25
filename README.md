@@ -31,3 +31,15 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
 ## Mise en ligne
 
 Chaque push sur `main` met `site/` en ligne sur GitHub Pages (`.github/workflows/pages.yml`).
+
+## Appli Android
+
+`android/` emballe `site/` avec Capacitor. `CompanionPlugin.java` et `Rest.java` ajoutent ce que le site ne peut pas
+faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pendant la séance, connexion Google du téléphone.
+`site/js/native.js` fait le lien.
+
+- Essayer sur un émulateur : pousser sur la branche `android`.
+- Publier la version N : pousser l'étiquette `android-N` (N toujours plus grand). L'APK arrive dans les Releases,
+  et les applis installées proposent la mise à jour.
+- La clé de signature est dans le secret `ANDROID_SIGNING` (`motdepasse:keystore en base64`). La perdre oblige
+  tout le monde à désinstaller puis réinstaller l'appli.

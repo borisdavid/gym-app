@@ -120,9 +120,10 @@ dialog::backdrop{background:#0009}
 @media(prefers-reduced-motion:no-preference){#rest .bar i{transition:width .25s linear}.plates i{transition:background .2s}}
 /* téléphone : navigation sous le pouce, repos juste au-dessus */
 @media(max-width:759px){
+  body::before{content:"";position:fixed;inset:0 0 auto;height:var(--st);background:var(--red);z-index:8}
   body{padding-bottom:calc(150px + var(--sb))}
   #tabs:not([hidden]){position:fixed;inset:auto 0 0;z-index:7;margin:0;gap:0;background:var(--red);padding-bottom:var(--sb)}
-  #tabs a{flex:1;text-align:center;padding:14px 4px 16px;border-width:4px 0 0}
+  #tabs a{flex:1;text-align:center;padding:14px 4px 16px;border:solid transparent;border-width:4px 0 0}
   #tabs[hidden]{display:none!important}
   #top{position:static}
   #top .wrap{min-height:52px}

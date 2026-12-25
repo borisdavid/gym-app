@@ -1,6 +1,6 @@
 // Écrans et actions. Chaque bouton porte data-act, chaque champ data-f.
 {
-  const L = GymLogic, S = GymStore, C = GymCloud, { MUSCLES, CATALOG, TEMPLATES } = GymCatalog, D = S.data;
+  const L = GymLogic, S = GymStore, C = GymCloud, N = GymNative, { MUSCLES, CATALOG, TEMPLATES } = GymCatalog, D = S.data;
   const { esc, fmt } = L;
   const $ = (q, el = document) => el.querySelector(q);
   const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast'), restEl = $('#rest');
@@ -60,6 +60,7 @@
       <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>
       <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${i.sets} × ${reps(i)}</span></li>`).join('')}</ul>
       ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
+      ${upd ? `<div class="wrap gap"><a class="btn" href="${upd}">Mettre l'application à jour</a></div>` : ''}
       <details class="wrap gap"><summary>Faire une autre séance</summary><div class="list">
       ${progs.flatMap((p) => p.days.filter((d) => d.items.length && d.id !== next.day.id).map((d) => {
         const l = lastOf(d);
@@ -224,7 +225,7 @@
   const remote = () => { if (typing()) later = true; else render(); };
   main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); }, 300));
 
-  let syncText = '', undoFn = null, toastT = 0;
+  let upd = null, syncText = '', undoFn = null, toastT = 0;
   const toast = (msg, undo) => {
     $('span', toastEl).textContent = msg; undoFn = undo || null;
     $('button', toastEl).hidden = !undo; toastEl.hidden = false;
@@ -273,13 +274,21 @@
       o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.13);
     }
   };
+  // « Presse à cuisses, série 2 sur 3 : 60 kg × 10 », pour l'écran verrouillé.
+  const upcoming = (s) => {
+    const it = current(s);
+    if (!it || it.sets.length >= it.target) return 'Au suivant';
+    const v = L.prefill(it, L.lastPerf(D.sessions, it.exId, s));
+    return `${exo(it.exId).name}, série ${it.sets.length + 1} sur ${it.target}` + (v.w ? ' : ' + L.fmtSet(v) : '');
+  };
   const tick = () => {
     const live = L.active(D.sessions), el = $('#elapsed'), r = ui.rest;
+    N.follow(!!live, r && live && r.s === live.id && Date.now() - r.end < 600000 ? { end: r.end, title: 'Repos', text: upcoming(live) } : null);
     if (el && live) { const m = Math.floor((Date.now() - live.startedAt) / 60000); el.textContent = m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); }
     restEl.hidden = !(r && live && r.s === live.id && Date.now() - r.end < 600000);
     if (restEl.hidden) return;
     const left = Math.ceil((r.end - Date.now()) / 1000), over = left <= 0;
-    if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5) beep(); }
+    if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5 && !N.on) beep(); }
     restEl.classList.toggle('over', over);
     const it = current(live);
     $('.lbl', restEl).textContent = (over ? 'C’est reparti' : 'Repos') + (it ? ' : ' + exo(it.exId).name : '');
@@ -294,6 +303,7 @@
     if (L.active(D.sessions)) { location.hash = 'seance'; return render(); }
     ui = { open: null, edit: null, draft: null, rest: null };
     S.put('sessions', L.newSession(p, d, Date.now()));
+    N.askNotifications();
     if (route() !== 'seance') location.hash = 'seance'; else shown = '';
     render();
   };
@@ -306,6 +316,7 @@
   const editLive = (fn) => { const s = L.active(D.sessions), id = current(s) && current(s).id; change('sessions', s, (c) => fn(c.items.find((i) => i.id === id), c)); };
 
   const file = (name, text) => {
+    if (N.on) return N.save(name, text).then(() => toast('Sauvegarde enregistrée.'), (e) => { if (e.code !== 'cancelled') toast('La sauvegarde a échoué.'); });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -316,7 +327,7 @@
       b.disabled = true;
       try { await C.signIn(); } catch (e) {
         b.disabled = false;
-        if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
+        if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'cancelled'].includes(e.code)) return;
         toast(e.code === 'auth/popup-blocked' ? 'Le navigateur a bloqué la fenêtre Google. Autorise-la puis réessaie.'
           : e.code === 'auth/network-request-failed' ? 'Pas de réseau : la première connexion en a besoin.' : 'Connexion impossible (' + e.code + ').');
       }
@@ -522,7 +533,12 @@
     render();
   });
   render();
+  N.onBack(() => {
+    if (sheet.open) sheet.close(); else if (me && route() !== 'seance') location.hash = 'seance'; else return false;
+    return true;
+  });
+  N.update().then((url) => { upd = url; if (url && me) remote(); });
   // Demande au navigateur de ne pas purger la copie locale, et garde l'appli hors ligne.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!N.on && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

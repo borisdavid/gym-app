@@ -17,8 +17,9 @@ const stored = async (uid, coll) => {
   return ((await r.json()).documents || []).map((d) => obj(d.fields));
 };
 
-async function device(browser, port, opts) {
+async function device(browser, port, opts, init) {
   const ctx = await browser.newContext(opts);
+  if (init) await ctx.addInitScript(init);
   await ctx.addInitScript(() => { window.__GYM_EMULATOR = true; });
   const page = await ctx.newPage();
   page.errors = [];
@@ -144,6 +145,27 @@ const login = async (page, who) => {
   const vieux = (p) => pc.evaluate(async ([u, id]) => { const r = firebase.firestore().doc('users/' + u + '/programs/' + id);
     const d = (await r.get()).data(); return r.set({ ...d, updatedAt: 5 }).then(() => 'accepté', (e) => e.code); }, [uid, p.id]);
   assert.match(await vieux((await stored(uid, 'programs'))[0]), /permission-denied/);
+
+  // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
+  const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {
+    window.calls = [];
+    const log = (n) => (a) => { window.calls.push([n, a]); return Promise.resolve({}); };
+    window.Capacitor = { isNativePlatform: () => true, Plugins: {
+      Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut'].map((n) => [n, log(n)])),
+      App: { getInfo: async () => ({ build: '1' }), addListener: (e, f) => { window.back = f; }, minimizeApp: log('minimize') } } };
+  });
+  await apk.route(/api\.github\.com/, (r) => r.fulfill({ json: { tag_name: 'android-2' }, headers: { 'access-control-allow-origin': '*' } }));
+  await login(apk, 'apk'); await act(apk, 'prog-new'); await act(apk, 'prog-tpl');
+  await shot(apk, '10-accueil-apk'); await act(apk, 'start'); await apk.fill('#w', '40'); await act(apk, 'validate');
+  await apk.waitForTimeout(700);
+  let calls = await apk.evaluate(() => window.calls.splice(0));
+  assert.deepEqual(calls.map((c) => c[0]), ['askNotifications', 'awake', 'rest']);
+  assert.equal(calls[2][1].text, 'Presse à cuisses, série 2 sur 3 : 40 kg × 8');
+  await act(apk, 'rest-stop'); await act(apk, 'finish'); await apk.evaluate(() => window.back());
+  assert.equal(await apk.evaluate(() => document.querySelector('#sheet').open), false, 'retour ferme la fenêtre');
+  await apk.evaluate(() => window.back()); await act(apk, 'finish'); await act(apk, 'finish-ok'); await apk.waitForTimeout(400);
+  assert.deepEqual((await apk.evaluate(() => window.calls)).map((c) => c[0]), ['stopRest', 'minimize', 'awake']);
+  assert.deepEqual(apk.errors, []);
 
   // Sauvegarde : exportée par Boris, importée chez son proche
   await act(tel, 'account'); await shot(tel, '8b-compte-tel');

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Encore Une</string>
+    <string name="title_activity_main">Encore Une</string>
+    <string name="package_name">io.github.borisdavid.encoreune</string>
+    <string name="custom_url_scheme">io.github.borisdavid.encoreune</string>
+</resources>

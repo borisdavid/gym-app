@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.borisdavid.encoreune",
+  "appName": "Encore Une",
+  "webDir": "site",
+  "android": {
+    "backgroundColor": "#b81d2c"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}
