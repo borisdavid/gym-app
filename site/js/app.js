@@ -193,8 +193,8 @@
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
   };
 
-  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>Ton carnet de musculation</h1>${barbell(8)}
-    <p class="soft">Prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
+  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>Encore Une</h1>${barbell(8)}
+    <p class="soft">Ton carnet de musculation : prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
     ${C.ready ? '<div class="row gap"><button class="big" data-act="login">Continuer avec Google</button></div><p class="soft sm" style="margin-top:12px">Ton carnet est lié à ton compte. Les autres utilisateurs ne le voient pas.</p>'
       : '<p class="gap">La connexion n’est pas encore configurée.</p>'}</div></section>`;
 
@@ -330,7 +330,7 @@
       <div class="stack" style="margin-top:16px"><h3>Sauvegarde</h3><p class="soft sm">Un fichier avec tous tes programmes et toutes tes séances. L'importer ajoute ce qui manque, sans rien effacer.</p>
       <div class="row"><button data-act="export">Exporter</button><label class="btn" style="color:var(--ink);font-size:16px">Importer<input type="file" id="import" accept=".json,application/json" hidden></label></div>
       <button class="txt" data-act="logout">Se déconnecter</button></div>`),
-    'export': () => file('carnet-muscu-' + new Date().toLocaleDateString('sv') + '.json', JSON.stringify(S.backup(), null, 1)),
+    'export': () => file('encore-une-' + new Date().toLocaleDateString('sv') + '.json', JSON.stringify(S.backup(), null, 1)),
     'logout': (b) => {
       if (S.pending() && !b.dataset.sure) {
         b.dataset.sure = 1; b.textContent = 'Se déconnecter et perdre ces modifications';
@@ -469,7 +469,7 @@
   document.addEventListener('change', async (e) => {
     if (e.target.id === 'import' && e.target.files[0]) {
       try { const n = S.load(JSON.parse(await e.target.files[0].text())); sheet.close(); render(); toast(n ? plural(n, 'élément') + ' importés.' : 'Tout était déjà là.'); }
-      catch { toast("Ce fichier n'est pas une sauvegarde du carnet."); }
+      catch { toast("Ce fichier n'est pas une sauvegarde d’Encore Une."); }
       return;
     }
     const el = e.target, name = (el.dataset.f || '').split('.')[1];

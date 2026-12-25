@@ -1,4 +1,4 @@
-# Carnet de musculation
+# Encore Une
 
 Appli web de musculation, sans étape de build : le dossier `site/` se sert tel quel.
 
