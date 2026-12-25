@@ -17,14 +17,18 @@ const until = async (what, f, ms = 40000) => {
   adb(`shell pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   adb(`shell am start -W -n ${APP}/.MainActivity`);
   const pid = await until('le processus', () => adb(`shell pidof ${APP}`).trim());
-  const target = await until('la page', async () => {
-    adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
-    return (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page');
-  });
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
+  let ws = null;
+  const connect = async () => {
+    const target = await until('la page', async () => {
+      adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
+      return (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page');
+    });
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (wait[d.id]) wait[d.id](d); };
+  };
   let id = 0; const wait = {};
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (wait[d.id]) wait[d.id](d); };
+  await connect();
   const js = (expression) => new Promise((r, no) => {
     wait[++id] = (d) => (d.result.exceptionDetails ? no(new Error(JSON.stringify(d.result.exceptionDetails))) : r(d.result.result.value));
     ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
@@ -41,12 +45,13 @@ const until = async (what, f, ms = 40000) => {
     const w = adb('shell dumpsys window windows').split(/Window #\d+ /).find((x) => x.includes(APP + '/') && x.includes('mAttrs'));
     return /KEEP_SCREEN_ON/.test(w.match(/ fl=.*/)[0]);
   };
-  const fl = () => adb('shell dumpsys window windows').split(/Window #\d+ /).filter((x) => /KEEP_SCREEN_ON/.test(x)).map((x) => x.split('\n').filter((l) => /^Window| fl=|vsysui|pfl/.test(l)).join(' ')).join('\n') || 'aucune';
-  console.log('DIAG départ', fl());
-  console.log('DIAG off', JSON.stringify(await js('Capacitor.Plugins.Companion.awake({ on: false }).then((x) => x || 1, (e) => e.message)'))); await sleep(1500); console.log('DIAG après off', fl());
-  console.log('DIAG hold', adb('shell dumpsys power | grep -iE "wake_lock|stay" || true'));
-  adb('shell am start -W -a android.settings.SETTINGS'); await sleep(2500); console.log('DIAG réglages', fl(), adb('shell dumpsys window | grep -i mHoldScreen || true'));
-  adb(`shell am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  // Le débogage à distance garde lui-même l'écran allumé : on se débranche pour mesurer.
+  const check = async (what, want) => {
+    ws.close(); await until(what, () => kept() === want); await connect();
+  };
+  await check('écran libre hors séance', false);
+  await js('Capacitor.Plugins.Companion.awake({ on: true })'); await check('écran gardé allumé', true);
+  await js('Capacitor.Plugins.Companion.awake({ on: false })'); await check('écran libéré', false);
 
   // Repos : compte à rebours, puis alerte alors que l'écran est verrouillé
   const notes = () => adb('shell dumpsys notification --noredact');
