@@ -29,7 +29,7 @@ test('valeurs proposées pour la série suivante', () => {
   const item = (sets) => ({ exId: 'p', repMin: 8, sets });
   assert.deepEqual(L.prefill(item([]), last), { w: 60, r: 10 });
   assert.deepEqual(L.prefill(item([set('p', 60, 10)]), last), { w: 65, r: 8 });
-  assert.deepEqual(L.prefill(item([set('p', 62.5, 10)]), last), { w: 62.5, r: 8 });
+  assert.deepEqual(L.prefill(item([set('p', 62.5, 10)]), last), { w: 65, r: 8 }, 'toujours la dernière séance, même si la charge du jour a changé');
   assert.deepEqual(L.prefill(item([]), null), { w: null, r: 8 });
   assert.deepEqual(L.prefill(item([set('autre', 20, 10)]), last), { w: 60, r: 10 });
 });
@@ -98,9 +98,9 @@ test('top set puis back-off : charge allégée, puis celle de la dernière fois'
   assert.deepEqual(L.goal(i, 1), { repMin: 8, repMax: 12 });
   const last = { sets: [{ x: 'p', w: 100, r: 5, k: 'top' }, { x: 'p', w: 80, r: 11, k: 'back' }] };
   assert.deepEqual(L.prefill(i, last), { w: 80, r: 11 });
-  // charge du top set différente aujourd'hui : le back-off la suit
+  // même si le top set du jour a changé
   last.sets[0].w = 95;
-  assert.equal(L.prefill(i, last).w, 85);
+  assert.equal(L.prefill(i, last).w, 80);
   // la dernière fois était en séries classiques : pas de back-off à la charge du top set
   assert.equal(L.prefill(i, { sets: [set('p', 100, 8), set('p', 100, 8)] }).w, 85);
 });
@@ -150,4 +150,46 @@ test('changer de type retire les réglages devenus inutiles', () => {
   L.setType(i, 'myo'); assert.ok(!i.back && !i.drop && i.pause === 15);
   // un exercice d'avant les types reste classique
   assert.equal(L.summary({ sets: 3, repMin: 8, repMax: 12 }), '3 × 8 à 12 reps');
+});
+
+test('la référence est la dernière fois dans la même séance du même programme', () => {
+  const it = (id, ...sets) => ({ id, exId: 'p', sets });
+  const now = { id: 'n', startedAt: 9, programId: 'A', dayId: 'lourd', items: [it('1')] };
+  const sessions = {
+    a: sess('a', 1, [it('1', set('p', 100, 5))], { programId: 'A', dayId: 'lourd' }),
+    b: sess('b', 2, [it('1', set('p', 60, 15))], { programId: 'A', dayId: 'léger' }),
+    c: sess('c', 3, [it('1', set('p', 80, 10))], { programId: 'B', dayId: 'x' }),
+    futur: sess('futur', 12, [it('1', set('p', 1, 1))], { programId: 'A', dayId: 'lourd' }),
+  };
+  const ref = (n) => L.lastPerf(sessions, 'p', n, n.items[0]).sets[0].w;
+  assert.equal(ref(now), 100);
+  assert.equal(ref({ ...now, dayId: 'nouveau' }), 60, 'sinon le même programme');
+  assert.equal(ref({ ...now, programId: 'C' }), 80, 'sinon la plus récente');
+  assert.deepEqual(L.history(sessions, 'p', now).map((h) => h.at), [3, 2, 1], 'toutes les séances, la plus récente d\'abord');
+});
+
+test('un exercice présent deux fois se compare à la même place', () => {
+  const day = { programId: 'A', dayId: 'd' }, it = (id, ...sets) => ({ id, exId: 'p', sets });
+  const old = { a: sess('a', 1, [it('1', set('p', 100, 5), set('p', 100, 4)), it('2', set('p', 60, 15))], day) };
+  const now = { id: 'n', startedAt: 9, ...day, items: [it('x'), it('y')] };
+  assert.deepEqual(L.lastPerf(old, 'p', now, now.items[1]).sets, [set('p', 60, 15)]);
+  assert.equal(L.lastPerf(old, 'p', now, now.items[0]).sets.length, 2);
+});
+
+test('deuxième séance : chaque type repropose exactement la première', () => {
+  for (const [type, more, done] of [
+    ['straight', { drop: { n: 2, pct: 20, each: false } }, [[60, 12], [62.5, 10], [65, 8], [45, 9], [30, 11]]],
+    ['top', {}, [[100, 6], [70, 13], [72.5, 9]]],
+    ['restpause', {}, [[50, 11], [50, 6], [50, 3]]],
+    ['myo', {}, [[40, 14], [40, 9], [40, 5], [40, 14]]],
+  ]) {
+    const first = live(type, more), second = live(type, more);
+    done.forEach(([w, r], n) => L.record(first, { w, r }, n));
+    assert.ok(L.isFull(first), type);
+    for (const [w, r] of done) {
+      const v = L.prefill(second, { sets: first.sets });
+      assert.deepEqual(v, { w, r }, type);
+      L.record(second, v, 0);
+    }
+  }
 });

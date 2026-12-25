@@ -179,6 +179,9 @@ const login = async (page, who) => {
   assert.ok((await stored(tid, 'sessions'))[0].items.every((i) => i.sets.every((x) => !x.open)));
   await ty.click('[data-tab=seance]'); await act(ty, 'start'); await did(6);
   assert.equal(await ty.inputValue('#w'), '85'); assert.match(await text('.entry'), /Dernière fois : 85 kg × 15, puis 67,5 kg × 9/);
+  assert.equal(await ty.inputValue('#r'), '15');
+  await act(ty, 'past'); assert.match(await text('dialog'), /Squat barre.*Séance A.*100 kg × 6.*85 kg × 15, puis 67,5 kg × 9/s);
+  await shot(ty, '13-toutes-les-seances'); await act(ty, 'close');
   assert.deepEqual(ty.errors, []);
 
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé

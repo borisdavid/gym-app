@@ -19,6 +19,7 @@ Sous `users/<uid>/`, trois collections, un document par élément, chacun avec `
 - `programs` : séances (`days`) et leurs exercices, avec séries, reps, repos, commentaire, remplacements
 - `sessions` : chaque série porte son exercice (`x`), son poids, ses reps et son heure.
   Une machine de remplacement a donc son propre historique.
+  Les valeurs proposées sont celles de la dernière fois dans la même séance du même programme (`lastPerf`).
 
 Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `type` (`straight` si absent, `top`,
 `restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle

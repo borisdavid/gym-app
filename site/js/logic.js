@@ -26,15 +26,22 @@
   const active = (sessions) => Object.values(sessions).filter((s) => s.status === 'active')
     .sort((a, b) => b.startedAt - a.startedAt)[0] || null;
 
-  // Séries de la dernière séance où CET exercice a été fait. Chaque série porte
+  // Toutes les séances où CET exercice a été fait, la plus récente d'abord. Chaque série porte
   // son exercice (x), donc une machine de remplacement garde son propre historique.
-  const lastPerf = (sessions, exId, before) => {
-    for (const s of done(sessions)) {
-      if (before && (s.id === before.id || s.startedAt >= before.startedAt)) continue;
-      const sets = s.items.flatMap((i) => i.sets).filter((t) => t.x === exId);
-      if (sets.length) return { at: s.startedAt, sets };
-    }
-    return null;
+  const history = (sessions, exId, before) => done(sessions)
+    .filter((s) => !before || (s.id !== before.id && s.startedAt < before.startedAt))
+    .map((s) => ({ s, at: s.startedAt, name: s.name, groups: s.items.map((i) => i.sets.filter((t) => t.x === exId)).filter((g) => g.length) }))
+    .filter((h) => h.groups.length)
+    .map((h) => ({ ...h, sets: h.groups.flat() }));
+
+  // Référence du jour : la dernière fois dans cette même séance du programme, sinon dans ce
+  // programme, sinon n'importe où. Un exercice présent deux fois se compare à la même place.
+  const lastPerf = (sessions, exId, now, item) => {
+    const all = history(sessions, exId, now), same = (h) => now && now.programId && h.s.programId === now.programId;
+    const h = all.find((x) => same(x) && x.s.dayId === now.dayId) || all.find(same) || all[0];
+    if (!h) return null;
+    const twins = item ? now.items.filter((i) => i.exId === exId) : [];
+    return { at: h.at, sets: twins.length > 1 && twins.length === h.groups.length ? h.groups[twins.findIndex((i) => i.id === item.id)] : h.sets };
   };
 
   /* Types de séries. Un exercice sans type est classique.
@@ -102,8 +109,8 @@
   };
   const closeSet = (i) => { const o = openSet(i); if (o) { delete o.open; if (o.drops && !o.drops.length) delete o.drops; } };
 
-  // Valeurs proposées : celles de la dernière fois pour la même série, sauf si la
-  // charge du jour s'en est écartée, auquel cas on suit la charge du jour.
+  // Valeurs proposées : poids et reps de la même série la dernière fois. Sans référence,
+  // on part de la série précédente du jour, ou du bas de la fourchette.
   const prefill = (item, last, step = 2.5) => {
     const lower = (w, pct) => (w ? Math.round((w * (1 - pct / 100)) / step) * step : w);
     const o = openSet(item), today = item.sets.filter((s) => s.x === item.exId);
@@ -112,17 +119,18 @@
       const old = (last && last.sets[n - 1]) || {};
       if (o.open === 'drop') {
         const k = o.drops.length, prev = k ? o.drops[k - 1] : o, was = (old.drops || [])[k];
-        return { w: was && old.w === o.w ? was.w : lower(prev.w, item.drop.pct), r: was ? was.r : Math.max(1, Math.round(prev.r * 0.6)) };
+        return { w: was ? was.w : lower(prev.w, item.drop.pct), r: was ? was.r : Math.max(1, Math.round(prev.r * 0.6)) };
       }
       const left = goal(item, at - 1).repMax - o.r, was = (old.parts || [])[o.parts.length];
       return { w: o.w, r: Math.max(1, Math.min(left, was || Math.ceil(o.parts[o.parts.length - 1] / 2))) };
     }
     const k = role(item, at), g = goal(item, at), same = (s) => s && (s.k || '') === k;
-    const prev = today[n - 1], ref = last && same(last.sets[n]) ? last.sets[n] : null, before = last && last.sets[n - 1];
+    const prev = today[n - 1], ref = last && same(last.sets[n]) ? last.sets[n] : null;
     let w = prev ? prev.w : ref ? ref.w : n === 0 && last ? last.sets[0].w : null;
     if (prev && prev.k === 'top' && k === 'back') w = lower(prev.w, item.back.pct);
-    if (prev && ref && before && before.w === prev.w) w = ref.w;
-    if (k === 'match') return { w, r: Math.min(g.repMax, ref ? ref.parts[0] : g.repMax) };
+    // Un myo match refait la première série du jour : il en garde la charge.
+    if (k === 'match') return { w, r: Math.min(g.repMax, ref ? (ref.parts || [ref.r])[0] : g.repMax) };
+    if (ref) w = ref.w;
     return { w, r: ref ? (ref.parts ? ref.parts[0] : ref.r) : prev && prev.k === (k || undefined) ? prev.r : g.repMin };
   };
 
@@ -195,7 +203,7 @@
     return { docs: out, dropped };
   };
 
-  const api = { TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, prefill,
+  const api = { TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

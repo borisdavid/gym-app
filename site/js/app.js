@@ -89,7 +89,7 @@
 
   // Une seule décision à l'écran : la série en cours, déjà préremplie.
   const panel = (s, it) => {
-    const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s);
+    const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s, it);
     const editing = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
     const full = L.isFull(it) && editing < 0 && ui.extra !== it.id;
     const next = L.nextItem(s.items, it.id);
@@ -100,8 +100,9 @@
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
-      ${full || editing >= 0 || L.openSet(it) ? '' : `<div class="row"><button class="txt" data-act="swap">Machine prise ? Remplacer</button>
-        ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}</div>`}</section>`;
+      <div class="row">${last ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
+        ${full || editing >= 0 || L.openSet(it) ? '' : `<button class="txt" data-act="swap">Machine prise ? Remplacer</button>
+        ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}`}</div></section>`;
   };
 
   // Titre, objectif et consigne de la série à faire, selon son type.
@@ -314,7 +315,7 @@
   const upcoming = (s) => {
     const it = current(s);
     if (!it || L.isFull(it)) return 'Au suivant';
-    const v = prefill(it, L.lastPerf(D.sessions, it.exId, s)), g = guide(it);
+    const v = prefill(it, L.lastPerf(D.sessions, it.exId, s, it)), g = guide(it);
     if (L.openSet(it)) return exo(it.exId).name + ' : ' + g.aim.toLowerCase();
     return `${exo(it.exId).name}, ${g.title.toLowerCase()}` + (v.w ? ' : ' + L.fmtSet(v) : '');
   };
@@ -431,6 +432,12 @@
     'set-del': (b) => {
       const s = L.active(D.sessions); ui.edit = null; ui.draft = null; ui.open = current(s).id;
       editLive((i) => i.sets.splice(+b.dataset.k, 1)); toast('Série supprimée.', restore('sessions', s));
+    },
+    'past': () => {
+      const s = L.active(D.sessions), x = current(s).exId;
+      openSheet(`<div class="row"><h2 class="grow">${esc(exo(x).name)}</h2><button data-act="close">Fermer</button></div>
+        <div class="list">${L.history(D.sessions, x, s).map((h) => `<div><div class="grow"><b>${day(h.at)}</b> <span class="soft sm">${esc(h.name)}</span>
+          <div class="tags" style="margin-top:6px">${h.sets.map((t) => `<span>${esc(L.fmtSet(t))}</span>`).join('')}</div></div></div>`).join('')}</div>`);
     },
     'swap': () => {
       const s = L.active(D.sessions), it = current(s);
