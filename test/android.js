@@ -39,6 +39,8 @@ const until = async (what, f, ms = 40000) => {
   assert.equal(await js('Capacitor.Plugins.App.getInfo().then((i) => i.build)'), '1');
   console.log('marges système', await js(`getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top')`));
   await sleep(1500); shot('1-connexion');
+  const v = await js('GymNative.versions()');
+  assert.ok(v.mine === 1 && v.last > 1, 'dernière version publiée : ' + JSON.stringify(v));
 
   // Séance : écran allumé
   const kept = () => {
@@ -66,6 +68,11 @@ const until = async (what, f, ms = 40000) => {
   await until('alerte de fin', () => has('alert'), 25000);
   adb('shell input keyevent KEYCODE_WAKEUP'); await sleep(1500); shot('3-verrouille');
   assert.equal(has('countdown'), false);
+
+  // Le lien de mise à jour s'ouvre dans le navigateur, qui télécharge l'APK
+  await js(`{ const a = document.createElement('a'); a.href = ${JSON.stringify(v.url)}; document.body.append(a); setTimeout(() => a.click(), 200); } 1`);
+  await until('le navigateur', () => { const top = adb('shell dumpsys activity activities').match(/ResumedActivity.*/)[0]; return !top.includes(APP) && top; });
+  await sleep(3000); shot('4-mise-a-jour');
 
   assert.doesNotMatch(adb('logcat -d -b crash'), new RegExp(APP));
   console.log('Essai Android : OK');

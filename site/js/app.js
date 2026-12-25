@@ -50,19 +50,19 @@
   const joinLink = '<button class="join" data-act="join">Rejoindre la séance de quelqu’un</button>';
   const viewHome = () => {
     const next = L.nextDay(D.programs, D.sessions), progs = L.sortPrograms(D.programs);
+    const news = upd ? `<div class="wrap row news"><span class="grow">Nouvelle version</span>${updButton()}</div>` : '';
     if (!next) {
-      return `<section class="hero"><div class="wrap"><h1>Prêt pour ta première séance ?</h1>${barbell(6)}
+      return `${news}<section class="hero"><div class="wrap"><h1>Prêt pour ta première séance ?</h1>${barbell(6)}
         <p class="soft">Choisis un programme tout prêt ou compose le tien. Tu pourras tout changer ensuite.</p>
         <div class="row gap"><button class="big" data-act="prog-new">Choisir un programme</button></div>${joinLink}</div></section>`;
     }
     const lastOf = (d) => L.done(D.sessions).find((s) => s.dayId === d.id);
     const last = lastOf(next.day);
-    return `<section class="hero"><div class="wrap"><p class="soft">${esc(next.program.name)}, prochaine séance</p>
+    return `${news}<section class="hero"><div class="wrap"><p class="soft">${esc(next.program.name)}, prochaine séance</p>
       <h1>${esc(next.day.name)}</h1>${barbell(next.day.items.length)}
       <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>${joinLink}
       <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${esc(L.summary(i))}</span></li>`).join('')}</ul>
       ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
-      ${upd ? `<div class="wrap gap"><a class="btn" href="${upd}">Mettre l'application à jour</a></div>` : ''}
       <details class="wrap gap"><summary>Faire une autre séance</summary><div class="list">
       ${progs.flatMap((p) => p.days.filter((d) => d.items.length && d.id !== next.day.id).map((d) => {
         const l = lastOf(d);
@@ -281,11 +281,40 @@
   const remote = () => { if (typing()) later = true; else render(); };
   main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); else T.sync(); }, 300));
 
-  let upd = null, syncText = '', undoFn = null, toastT = 0;
+  let syncText = '', undoFn = null, toastT = 0;
   const toast = (msg, undo) => {
     $('span', toastEl).textContent = msg; undoFn = undo || null;
     $('button', toastEl).hidden = !undo; toastEl.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, undo ? 7000 : 3000);
+  };
+
+  /* ---------- mise à jour ---------- */
+  // APK : lien vers la dernière version. Site : recharger suffit, le service worker a déjà tout.
+  let upd = null, updText = '', updAt = 0;
+  const updButton = () => (upd.url ? `<a class="btn" href="${upd.url}">${upd.label}</a>` : `<button data-act="update-reload">${upd.label}</button>`);
+  const updLine = () => (updText ? `<p class="soft sm" role="status">${updText}</p>` : '') + (upd ? updButton() : '<button data-act="update-check">Chercher une mise à jour</button>');
+  const showUpdate = () => { const el = $('#maj'); if (el) el.innerHTML = updLine(); if (me) remote(); };
+  const checkUpdate = async (asked) => {
+    if (!asked && Date.now() - updAt < 6e5) return;
+    updAt = Date.now();
+    if (asked) { updText = 'Recherche…'; showUpdate(); }
+    try {
+      if (N.on) {
+        const v = await N.versions();
+        upd = v.last > v.mine ? { label: 'Installer la version ' + v.last, url: v.url } : null;
+        updText = `Tu as la version ${v.mine}${upd ? '.' : ', la plus récente.'}`;
+      } else {
+        const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update();
+        const w = reg && (reg.installing || reg.waiting);
+        if (w) {
+          await new Promise((ok, no) => { const f = () => { if (w.state === 'activated') ok(); else if (w.state === 'redundant') no(new Error('installation')); }; w.addEventListener('statechange', f); f(); });
+          upd = { label: 'Mettre à jour l’appli' };
+        }
+        updText = upd ? 'Une nouvelle version est prête.' : asked ? 'Tu as la version la plus récente.' : '';
+      }
+    } catch { updAt = 0; updText = asked ? 'Recherche impossible. Vérifie ta connexion et réessaie.' : ''; }
+    showUpdate();
   };
 
   /* ---------- fenêtres ---------- */
@@ -435,9 +464,12 @@
     },
     'account': () => openSheet(`<div class="row"><h2 class="grow">Mon compte</h2><button data-act="close">Fermer</button></div>
       <p style="margin-top:8px">${esc(me.email || me.displayName || '')}</p><p class="soft">${esc(syncText)}</p>
-      <div class="stack" style="margin-top:16px"><h3>Sauvegarde</h3><p class="soft sm">Un fichier avec tous tes programmes et toutes tes séances. L'importer ajoute ce qui manque, sans rien effacer.</p>
+      <div class="stack" style="margin-top:16px"><h3>Application</h3><div id="maj" class="stack">${updLine()}</div>
+      <h3>Sauvegarde</h3><p class="soft sm">Un fichier avec tous tes programmes et toutes tes séances. L'importer ajoute ce qui manque, sans rien effacer.</p>
       <div class="row"><button data-act="export">Exporter</button><label class="btn" style="color:var(--ink);font-size:16px">Importer<input type="file" id="import" accept=".json,application/json" hidden></label></div>
       <button class="txt" data-act="logout">Se déconnecter</button></div>`),
+    'update-check': async () => { await checkUpdate(true); },
+    'update-reload': () => location.reload(),
     'export': () => file('encore-une-' + new Date().toLocaleDateString('sv') + '.json', JSON.stringify(S.backup(), null, 1)),
     'logout': (b) => {
       if (S.pending() && !b.dataset.sure) {
@@ -696,8 +728,14 @@
     if (sheet.open) sheet.close(); else if (me && route() !== 'seance') location.hash = 'seance'; else return false;
     return true;
   });
-  N.update().then((url) => { upd = url; if (url && me) remote(); });
+  // Android garde l'appli ouverte des jours : on cherche aussi une mise à jour à chaque retour.
+  checkUpdate();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
   // Demande au navigateur de ne pas purger la copie locale, et garde l'appli hors ligne.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if (!N.on && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!N.on && 'serviceWorker' in navigator) {
+    // Une nouvelle version prend la place d'une ancienne : la page ouverte est à recharger.
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { upd = { label: 'Mettre à jour l’appli' }; showUpdate(); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 }

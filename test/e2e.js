@@ -155,8 +155,20 @@ const OUT = process.argv[2];
       Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut'].map((n) => [n, log(n)])),
       App: { getInfo: async () => ({ build: '1' }), addListener: (e, f) => { window.back = f; }, minimizeApp: log('minimize') } } };
   });
-  await apk.route(/api\.github\.com/, (r) => r.fulfill({ json: { tag_name: 'android-2' }, headers: { 'access-control-allow-origin': '*' } }));
-  await login(apk, 'apk'); await act(apk, 'prog-new'); await act(apk, 'prog-tpl');
+  let tag = 'android-1';
+  await apk.route(/api\.github\.com/, (r) => (tag ? r.fulfill({ json: { tag_name: tag }, headers: { 'access-control-allow-origin': '*' } }) : r.abort()));
+  await login(apk, 'apk');
+  await apk.reload(); await synced(apk);
+  // Mise à jour : à jour, puis une version sort pendant que l'appli reste ouverte
+  await act(apk, 'account'); await apk.waitForSelector('#maj >> text=Tu as la version 1, la plus récente.');
+  tag = null; await act(apk, 'update-check'); await apk.waitForSelector('#maj >> text=Recherche impossible');
+  tag = 'android-2'; await act(apk, 'update-check');
+  await apk.waitForSelector('#maj a:has-text("Installer la version 2")'); await shot(apk, '10-mise-a-jour');
+  assert.match(await apk.getAttribute('#maj a', 'href'), /latest\/download\/encore-une\.apk$/); await act(apk, 'close');
+  assert.equal(await apk.locator('#main a:has-text("Installer la version 2")').count(), 1, 'aussi sur l\'accueil'); await shot(apk, '10-accueil-maj');
+  tag = 'android-3'; await apk.evaluate(() => { const t = Date.now(); window.realNow = Date.now; Date.now = () => t + 7e5; document.dispatchEvent(new Event('visibilitychange')); });
+  await apk.waitForSelector('#main a:has-text("Installer la version 3")'); await apk.evaluate(() => { Date.now = window.realNow; });
+  await act(apk, 'prog-new'); await act(apk, 'prog-tpl');
   await shot(apk, '10-accueil-apk'); await act(apk, 'start'); await apk.fill('#w', '40'); await act(apk, 'validate');
   await apk.waitForTimeout(700);
   let calls = await apk.evaluate(() => window.calls.splice(0));
@@ -167,6 +179,11 @@ const OUT = process.argv[2];
   await apk.evaluate(() => window.back()); await act(apk, 'finish'); await act(apk, 'finish-ok'); await apk.waitForTimeout(400);
   assert.deepEqual((await apk.evaluate(() => window.calls)).map((c) => c[0]), ['stopRest', 'minimize', 'awake']);
   assert.deepEqual(apk.errors, []);
+
+  // Site : une version mise en ligne pendant que la page est ouverte
+  await act(tel, 'account'); await act(tel, 'update-check'); await tel.waitForSelector('#maj >> text=Tu as la version la plus récente.');
+  server.release = 'v2'; await act(tel, 'update-check'); await tel.waitForSelector('#maj [data-act=update-reload]');
+  await Promise.all([tel.waitForEvent('load'), act(tel, 'update-reload', ':visible')]); await synced(tel);
 
   // Sauvegarde : exportée par Boris, importée chez son proche
   await act(tel, 'account'); await shot(tel, '8b-compte-tel');

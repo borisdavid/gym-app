@@ -22,17 +22,15 @@
   const signOut = () => (on ? P.Companion.signOut().catch(() => {}) : Promise.resolve());
   const save = (name, text) => P.Companion.save({ name, text });
 
-  // Lien de téléchargement si une version plus récente existe, sinon null.
-  const update = async () => {
-    if (!on) return null;
-    try {
-      const mine = +(await P.App.getInfo()).build;
-      const r = await (await fetch(RELEASES)).json();
-      const last = +(/^android-(\d+)$/.exec(r.tag_name) || [])[1];
-      return last > mine ? 'https://github.com/borisdavid/gym-app/releases/latest/download/encore-une.apk' : null;
-    } catch { return null; }
+  // Version installée, dernière version publiée et son lien. Échoue sans réseau.
+  const versions = async () => {
+    const mine = +(await P.App.getInfo()).build;
+    const r = await fetch(RELEASES);
+    const last = +(/^android-(\d+)$/.exec((await r.json()).tag_name) || [])[1];
+    if (!last) throw new Error('version inconnue');
+    return { mine, last, url: 'https://github.com/borisdavid/gym-app/releases/latest/download/encore-une.apk' };
   };
   const onBack = (fn) => { if (on) P.App.addListener('backButton', () => { if (!fn()) P.App.minimizeApp(); }); };
 
-  root.GymNative = { on, follow, askNotifications: () => call('askNotifications'), signIn, signOut, save, update, onBack };
+  root.GymNative = { on, follow, askNotifications: () => call('askNotifications'), signIn, signOut, save, versions, onBack };
 })(this);

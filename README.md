@@ -52,6 +52,6 @@ faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pen
 
 - Essayer sur un émulateur : pousser sur la branche `android`.
 - Publier une version : augmenter le numéro dans `android/version.txt` sur `main`. L'APK arrive dans les Releases,
-  et les applis installées proposent la mise à jour.
+  et les applis installées proposent la mise à jour (accueil et « Mon compte »), vérifiée à chaque retour dans l'appli.
 - La clé de signature est dans le secret `ANDROID_SIGNING` (`motdepasse:keystore en base64`). La perdre oblige
   tout le monde à désinstaller puis réinstaller l'appli.

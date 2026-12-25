@@ -38,7 +38,9 @@ const start = async () => {
   const server = http.createServer((q, r) => {
     const f = path.join(SITE, q.url === '/' ? 'index.html' : q.url.split('?')[0]);
     if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-    r.writeHead(200, { 'content-type': TYPES[path.extname(f)] }); r.end(fs.readFileSync(f));
+    r.writeHead(200, { 'content-type': TYPES[path.extname(f)] }); 
+    // server.release : simule la mise en ligne d'une nouvelle version
+    r.end(f.endsWith('sw.js') ? String(fs.readFileSync(f)).replace('__VERSION__', server.release || 'v1') : fs.readFileSync(f));
   }).listen(0);
   const port = server.address().port;
   const browser = await chromium.launch();
