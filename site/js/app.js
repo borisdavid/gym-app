@@ -1,0 +1,460 @@
+// Écrans et actions. Chaque bouton porte data-act, chaque champ data-f.
+{
+  const L = GymLogic, S = GymStore, { MUSCLES, CATALOG } = GymCatalog, D = S.data;
+  const { esc, fmt } = L;
+  const $ = (q, el = document) => el.querySelector(q);
+  const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast'), restEl = $('#rest');
+  const byId = Object.fromEntries(CATALOG.map((c) => [c.id, c]));
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+
+  // État propre à cet appareil : exercice ouvert, saisie en cours, minuteur.
+  const UI = 'muscu.ui';
+  let ui = { open: null, edit: null, draft: null, rest: null };
+  try { Object.assign(ui, JSON.parse(localStorage.getItem(UI))); } catch { /* sans stockage */ }
+  const saveUi = () => { try { localStorage.setItem(UI, JSON.stringify(ui)); } catch { /* idem */ } };
+
+  const exo = (id) => D.exercises[id] || byId[id] || { id, name: 'Exercice inconnu', muscles: [], step: 2.5 };
+  // Enregistre l'exercice du catalogue dès qu'il sert, pour que les données se lisent seules.
+  const keep = (id) => { if (!D.exercises[id] && byId[id]) S.put('exercises', copy(byId[id])); return id; };
+  const allExos = () => Object.values({ ...byId, ...D.exercises }).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const day = (t, o = { weekday: 'long', day: 'numeric', month: 'long' }) => new Date(t).toLocaleDateString('fr-FR', o);
+  const ago = (t) => {
+    const mid = (x) => new Date(x).setHours(0, 0, 0, 0);
+    const n = Math.round((mid(Date.now()) - mid(t)) / 864e5);
+    return n <= 0 ? "aujourd'hui" : n === 1 ? 'hier' : 'il y a ' + n + ' jours';
+  };
+  const plural = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
+  const reps = (i) => (i.repMin === i.repMax ? i.repMin : i.repMin + ' à ' + i.repMax) + ' reps';
+  const muscles = (id) => exo(id).muscles.join(', ');
+  const plates = (n, total) => '<span class="plates" aria-hidden="true">' +
+    Array.from({ length: Math.max(n, total) }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('') + '</span>';
+
+  /* ---------- écrans ---------- */
+
+  // Une barre chargée d'un disque par exercice de la séance, comme en compétition.
+  const barbell = (n) => {
+    const col = ['#1c54b2', '#f2c230', '#1f8a4c', '#f7f3f0'], h = [150, 132, 104, 80];
+    const k = Math.min(4, Math.max(1, Math.ceil(n / 2)));
+    const side = (dir) => Array.from({ length: k }, (_, i) => {
+      const w = 26, x = 400 + dir * (222 + i * 30) - w / 2, y = 85 - h[i] / 2;
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h[i]}" rx="6" fill="${col[i]}"/>
+        <rect x="${x + 4}" y="${y + 6}" width="5" height="${h[i] - 12}" rx="2.5" fill="#fff" opacity=".35"/>
+        <rect x="${x + w - 6}" y="${y + 3}" width="6" height="${h[i] - 6}" rx="3" fill="#000" opacity=".18"/>`;
+    }).join('');
+    return `<svg viewBox="0 0 800 170" aria-hidden="true"><rect x="60" y="77" width="680" height="16" rx="5" fill="#d9d2cf"/>
+      <rect x="195" y="80" width="410" height="10" fill="#b9b0ad"/><rect x="60" y="77" width="680" height="5" rx="2.5" fill="#fff" opacity=".6"/>
+      <rect x="194" y="68" width="12" height="34" rx="3" fill="#8d8481"/><rect x="594" y="68" width="12" height="34" rx="3" fill="#8d8481"/>
+      ${side(-1)}${side(1)}</svg>`;
+  };
+
+  const viewHome = () => {
+    const next = L.nextDay(D.programs, D.sessions), progs = L.sortPrograms(D.programs);
+    if (!next) {
+      return `<section class="hero"><div class="wrap"><h1>Prépare ta première séance</h1>${barbell(6)}
+        <p class="soft">Crée un programme avec tes exercices, tes séries et tes temps de repos. Tu n'auras plus qu'à noter reps et poids à la salle.</p>
+        <div class="row gap"><button class="big" data-act="prog-new">Créer un programme</button></div></div></section>
+        <div class="wrap gap"><button data-act="start-free">Démarrer une séance libre</button></div>`;
+    }
+    const lastOf = (d) => L.done(D.sessions).find((s) => s.dayId === d.id);
+    const last = lastOf(next.day);
+    return `<section class="hero"><div class="wrap"><p class="soft">${esc(next.program.name)}, prochaine séance</p>
+      <h1>${esc(next.day.name)}</h1>${barbell(next.day.items.length)}
+      <button class="big" data-act="start" data-p="${esc(next.program.id)}" data-d="${esc(next.day.id)}">Démarrer la séance</button>
+      <ul>${next.day.items.map((i) => `<li><span>${esc(exo(i.exId).name)}</span><span>${i.sets} × ${reps(i)}</span></li>`).join('')}</ul>
+      ${last ? `<p class="soft sm" style="margin-top:12px">Dernière fois ${ago(last.startedAt)}</p>` : ''}</div></section>
+      <div class="wrap gap"><h2>Choisir une autre séance</h2><div class="list">
+      ${progs.flatMap((p) => p.days.filter((d) => d.items.length && d.id !== next.day.id).map((d) => {
+        const l = lastOf(d);
+        return `<div><div class="grow"><b>${esc(d.name)}</b><div class="soft sm">${esc(p.name)}${l ? ', faite ' + ago(l.startedAt) : ''}</div></div>
+          <button data-act="start" data-p="${esc(p.id)}" data-d="${esc(d.id)}">Démarrer</button></div>`;
+      })).join('')}
+      <div><div class="grow"><b>Séance libre</b><div class="soft sm">Tu ajoutes les exercices au fur et à mesure</div></div>
+        <button data-act="start-free">Démarrer</button></div></div></div>`;
+  };
+
+  const current = (s) => s.items.find((i) => i.id === ui.open) ||
+    s.items.find((i) => i.sets.length < i.target) || s.items[s.items.length - 1];
+
+  const viewLive = (s) => {
+    const it = current(s);
+    const n = s.items.reduce((a, i) => a + i.sets.length, 0);
+    return `<div class="wrap live"><div class="wide row"><div class="grow"><h1>${esc(s.name)}</h1>
+        <p class="soft"><span id="elapsed"></span>, ${plural(n, 'série')}</p></div>
+        <button data-act="finish">Terminer</button></div>
+      <nav class="exos" aria-label="Exercices">${s.items.map((i) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
+        aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`).join('')}
+        <button data-act="live-add">Ajouter un exercice</button></nav>
+      ${it ? panel(s, it) : '<p class="empty soft">Ajoute ton premier exercice pour commencer.</p>'}</div>`;
+  };
+
+  const panel = (s, it) => {
+    const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s);
+    const editing = ui.edit != null && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
+    const full = it.sets.length >= it.target && editing < 0 && !(ui.extra === it.id);
+    const next = s.items.find((i) => i !== it && i.sets.length < i.target);
+    let same = 0;
+    const lines = it.sets.map((t, k) => {
+      const ref = t.x === it.exId ? last && last.sets[same++] : null;
+      if (k === editing) return entry(s, it, k);
+      return `<div class="set"><b>${k + 1}</b><span class="v">${esc(L.fmtSet(t))}${t.x !== it.exId ? `<span class="soft sm" style="display:block">${esc(exo(t.x).name)}</span>` : ''}</span>
+        <span class="soft">${ref ? esc(L.fmtSet(ref)) : ''}</span>
+        <button class="ico" data-act="set-edit" data-k="${k}" aria-label="Corriger la série ${k + 1}">✎</button></div>`;
+    });
+    if (editing < 0 && !full) lines.push(entry(s, it, -1));
+    for (let k = it.sets.length + 1; k < it.target; k++) {
+      const ref = last && last.sets[same + k - it.sets.length];
+      lines.push(`<div class="set soft"><b>${k + 1}</b><span></span><span>${ref ? esc(L.fmtSet(ref)) : ''}</span></div>`);
+    }
+    return `<section><div class="row"><div class="grow"><h2>${esc(e.name)}</h2>
+        <p class="soft">${esc(e.muscles.join(', '))}</p></div>
+        <button data-act="swap">Remplacer</button></div>
+      ${it.exId !== it.planned ? `<p class="sm soft">À la place de : ${esc(exo(it.planned).name)}</p>` : ''}
+      <p class="target">${plural(it.target, 'série')} de ${reps(it)}, repos ${L.fmtRest(it.rest)}</p>
+      ${it.note ? `<p>${esc(it.note)}</p>` : ''}
+      <div class="sets" style="margin-top:12px"><div class="set head"><span></span><span>Aujourd'hui</span><span>${last ? 'Dernière fois, ' + ago(last.at) : 'Première fois'}</span></div>
+      ${lines.join('')}</div>
+      ${full ? `<div class="stack" style="margin-top:16px">${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>`
+        : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
+        <button data-act="extra">Ajouter une série</button></div>` : ''}
+      ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer cet exercice de la séance</button>'}</section>`;
+  };
+
+  // Saisie d'une série. k < 0 : nouvelle série, sinon correction de la série k.
+  const entry = (s, it, k) => {
+    const key = [s.id, it.id, it.exId, k, k < 0 ? it.sets.length : ''].join(':');
+    if (!ui.draft || ui.draft.key !== key) {
+      const v = k < 0 ? L.prefill(it, L.lastPerf(D.sessions, it.exId, s)) : it.sets[k];
+      ui.draft = { key, w: fmt(v.w), r: fmt(v.r) };
+    }
+    const f = (id, label, val) => `<div class="step"><label for="${id}">${label}</label>
+      <input id="${id}" data-f="draft" inputmode="${id === 'w' ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(val)}" ${id === 'w' ? 'placeholder="0"' : ''} style="grid-column:1/-1">
+      <button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button><button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
+    return `<div class="entry"><h3>${k < 0 ? 'Série ' + (it.sets.length + 1) : 'Corriger la série ' + (k + 1)}</h3>
+      <div class="steps">${f('w', 'Poids en kg', ui.draft.w)}${f('r', 'Répétitions', ui.draft.r)}</div>
+      <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? 'Valider la série' : 'Enregistrer'}</button>
+      ${k < 0 ? '' : `<div class="row" style="margin-top:8px"><button class="txt" data-act="set-del" data-k="${k}">Supprimer la série</button><button class="txt" data-act="set-cancel">Fermer</button></div>`}</div>`;
+  };
+
+  const viewPrograms = () => {
+    const progs = L.sortPrograms(D.programs);
+    return `<div class="wrap" style="padding-top:26px"><div class="row"><h1 class="grow">Programmes</h1>
+      <button class="pri" data-act="prog-new">Nouveau programme</button></div>
+      ${progs.length ? `<div class="list">${progs.map((p) => `<div><a class="grow" href="#programme-${esc(p.id)}" style="text-decoration:none"><h3>${esc(p.name || 'Sans nom')}</h3>
+        <span class="soft">${p.days.map((d) => `${esc(d.name || 'Séance')} (${plural(d.items.length, 'exercice')})`).join(', ')}</span></a>
+        <a class="btn" href="#programme-${esc(p.id)}">Modifier</a><button data-act="prog-copy" data-p="${esc(p.id)}">Dupliquer</button></div>`).join('')}</div>`
+      : '<p class="empty soft">Aucun programme pour le moment. Un programme regroupe une ou plusieurs séances, par exemple Haut du corps et Jambes.</p>'}</div>`;
+  };
+
+  const viewProgram = (p) => `<div class="wrap" style="padding-top:20px"><a href="#programmes" class="soft">Tous les programmes</a>
+    <div class="stack" style="margin-top:12px"><label>Nom du programme<input class="name" id="p-name" data-f="p.name" value="${esc(p.name)}"></label>
+    <label>Commentaire<textarea id="p-note" data-f="p.note" rows="2">${esc(p.note)}</textarea></label></div>
+    ${p.days.map((d, di) => `<section class="day" data-d="${di}"><div class="row"><label class="grow">Nom de la séance<input class="name" id="d-${d.id}" data-f="d.name" value="${esc(d.name)}"></label>
+      <button class="ico" data-act="day-up" ${di ? '' : 'disabled'} aria-label="Monter la séance">↑</button>
+      ${p.days.length > 1 ? '<button class="ico" data-act="day-del" aria-label="Supprimer la séance">×</button>' : ''}</div>
+      <div style="margin-top:14px">${d.items.map((i, ii) => item(d, i, ii)).join('')}</div>
+      <button data-act="item-add">Ajouter un exercice</button></section>`).join('')}
+    <div class="row gap"><button data-act="day-add">Ajouter une séance</button><span class="grow"></span>
+      <button class="txt" data-act="prog-del">Supprimer le programme</button></div>
+    <p class="soft sm" style="margin-top:12px">Tout est enregistré au fur et à mesure.</p></div>`;
+
+  const item = (d, i, ii) => {
+    const n = (f, label, v) => `<label>${label}<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${v}"></label>`;
+    return `<div class="item stack" data-i="${ii}"><div class="row"><div class="grow"><h3>${esc(exo(i.exId).name)}</h3>
+      <span class="soft">${esc(muscles(i.exId)) || 'Muscles non précisés'}</span></div>
+      <button class="ico" data-act="item-up" ${ii ? '' : 'disabled'} aria-label="Monter">↑</button>
+      <button class="ico" data-act="item-down" ${ii < d.items.length - 1 ? '' : 'disabled'} aria-label="Descendre">↓</button>
+      <button class="ico" data-act="item-del" aria-label="Retirer">×</button></div>
+      <div class="nums">${n('sets', 'Séries', i.sets)}${n('repMin', 'Reps min', i.repMin)}${n('repMax', 'Reps max', i.repMax)}${n('rest', 'Repos (s)', i.rest)}</div>
+      <label>Commentaire<textarea id="note-${i.id}" data-f="i.note" rows="1" placeholder="Réglage du siège, tempo, prise">${esc(i.note)}</textarea></label>
+      <div><span class="soft sm">Remplacements si la machine est prise</span><div class="tags" style="margin-top:4px">
+        ${i.alts.map((a, k) => `<button data-act="alt-del" data-k="${k}" aria-label="Retirer ${esc(exo(a).name)}">${esc(exo(a).name)} ×</button>`).join('')}
+        <button data-act="alt-add">Ajouter</button></div></div>
+      <div class="row"><button data-act="item-change">Changer d'exercice</button><button data-act="exo-edit" data-x="${esc(i.exId)}">Nom et muscles</button></div></div>`;
+  };
+
+  const viewHistory = () => {
+    const list = L.done(D.sessions);
+    return `<div class="wrap" style="padding-top:26px"><h1>Historique</h1>${list.length ? `<div class="list">${list.slice(0, ui.more || 60).map((s) => {
+      const t = L.stats(s);
+      return `<a href="#seance-${esc(s.id)}"><div class="grow"><h3>${esc(s.name)}</h3><span class="soft">${day(s.startedAt)}</span></div>
+        <span class="soft" style="text-align:right">${plural(t.sets, 'série')}<br>${t.minutes} min</span></a>`;
+    }).join('')}</div>${list.length > (ui.more || 60) ? '<button data-act="more" style="margin-top:14px">Voir plus</button>' : ''}`
+      : '<p class="empty soft">Tes séances terminées apparaîtront ici.</p>'}</div>`;
+  };
+
+  const viewSession = (s) => {
+    const t = L.stats(s);
+    return `<div class="wrap" style="padding-top:20px"><a href="#historique" class="soft">Tout l'historique</a>
+      <h1 style="margin-top:10px">${esc(s.name)}</h1><p class="soft">${day(s.startedAt)}, ${t.minutes} min, ${plural(t.sets, 'série')}, ${Math.round(t.volume).toLocaleString('fr-FR')} kg soulevés</p>
+      ${s.note ? `<p style="margin-top:10px">${esc(s.note)}</p>` : ''}
+      <div class="list">${s.items.filter((i) => i.sets.length).map((i) => [...new Set(i.sets.map((x) => x.x))].map((x) => `<div><div class="grow"><b>${esc(exo(x).name)}</b>
+        ${x !== i.planned ? `<span class="soft sm" style="display:block">À la place de : ${esc(exo(i.planned).name)}</span>` : ''}
+        <div class="tags" style="margin-top:6px">${i.sets.filter((v) => v.x === x).map((v) => `<span>${esc(L.fmtSet(v))}</span>`).join('')}</div></div></div>`).join('')).join('')}</div>
+      <div class="row gap"><button data-act="reopen" data-s="${esc(s.id)}">Corriger la séance</button>
+        <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
+  };
+
+  /* ---------- rendu ---------- */
+  const route = () => decodeURIComponent(location.hash.slice(1)) || 'seance';
+  let shown = '', later = false;
+  const render = () => {
+    later = false;
+    const r = route(), live = L.active(D.sessions);
+    let html, tab = 'seance';
+    if (!S.ready() && !Object.keys(D.programs).length && !live) html = '<p class="wrap empty soft">Chargement de tes données…</p>';
+    else if (r.startsWith('programme-') && D.programs[r.slice(10)]) { html = viewProgram(D.programs[r.slice(10)]); tab = 'programmes'; }
+    else if (r.startsWith('programme')) { html = viewPrograms(); tab = 'programmes'; }
+    else if (r.startsWith('seance-') && D.sessions[r.slice(7)] && D.sessions[r.slice(7)].status === 'done') { html = viewSession(D.sessions[r.slice(7)]); tab = 'historique'; }
+    else if (r === 'historique') { html = viewHistory(); tab = 'historique'; }
+    else html = live ? viewLive(live) : viewHome();
+    const strip = $('.exos'), x = strip ? strip.scrollLeft : 0;
+    main.innerHTML = html;
+    if (shown !== r) { scrollTo(0, 0); shown = r; }
+    const now = $('.exos');
+    if (now) {
+      now.scrollLeft = x;
+      const c = $('[aria-current]', now);
+      if (c && (c.offsetLeft < x || c.offsetLeft + c.offsetWidth > x + now.clientWidth)) now.scrollLeft = c.offsetLeft - now.offsetLeft;
+    }
+    for (const a of document.querySelectorAll('#tabs a')) a.toggleAttribute('aria-current', a.dataset.tab === tab);
+    saveUi(); tick();
+  };
+  // Un changement venu d'un autre appareil n'interrompt jamais une saisie.
+  const typing = () => main.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  const remote = () => { if (typing()) later = true; else render(); };
+  main.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) render(); }, 300));
+
+  let undoFn = null, toastT = 0;
+  const toast = (msg, undo) => {
+    $('span', toastEl).textContent = msg; undoFn = undo || null;
+    $('button', toastEl).hidden = !undo; toastEl.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, 7000);
+  };
+
+  /* ---------- fenêtres ---------- */
+  let onPick = null, pickOpts = {}, sel = [];
+  const openSheet = (html) => { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); };
+  const chips = () => `<div class="tags" id="chips">${MUSCLES.map((m) => `<button type="button" data-act="chip" data-m="${m}" aria-pressed="${sel.includes(m)}">${m}</button>`).join('')}</div>`;
+  const pick = (title, opts, cb) => {
+    onPick = cb; pickOpts = opts; sel = [];
+    openSheet(`<div class="row"><h2 class="grow">${esc(title)}</h2><button data-act="close">Fermer</button></div>
+      <input id="q" type="search" data-f="q" placeholder="Nom ou muscle" aria-label="Chercher un exercice" autocomplete="off" style="margin:12px 0"><div id="found"></div>`);
+    found();
+  };
+  const found = () => {
+    const q = L.norm($('#q').value), out = new Set(pickOpts.not || []);
+    const line = (e) => `<button class="pick" data-act="pick" data-x="${esc(e.id)}">${esc(e.name)}<span>${esc(e.muscles.join(', '))}</span></button>`;
+    const all = allExos().filter((e) => !out.has(e.id));
+    let html = '';
+    if (!q && pickOpts.first && pickOpts.first.length) html += `<h3 style="margin-top:8px">Prévus dans ton programme</h3>${pickOpts.first.map((i) => line(exo(i))).join('')}`;
+    if (!q && pickOpts.muscle) {
+      const near = all.filter((e) => e.muscles[0] === pickOpts.muscle && !(pickOpts.first || []).includes(e.id));
+      if (near.length) html += `<h3 style="margin-top:18px">${esc(pickOpts.muscle)}</h3>${near.map(line).join('')}`;
+    } else {
+      const hit = all.filter((e) => q.split(/\s+/).every((w) => L.norm(e.name + ' ' + e.muscles.join(' ')).includes(w)));
+      html += hit.map(line).join('');
+    }
+    const name = $('#q').value.trim();
+    if (name && !allExos().some((e) => L.norm(e.name) === q)) {
+      html += `<div style="margin-top:18px"><h3>Créer « ${esc(name)} »</h3><p class="soft sm" style="margin:4px 0 8px">Muscles travaillés, le principal en premier</p>${chips()}
+        <button class="pri" data-act="create" style="margin-top:12px">Créer et choisir</button></div>`;
+    }
+    $('#found').innerHTML = html;
+  };
+
+  /* ---------- minuteur ---------- */
+  let audio = null;
+  const beep = () => {
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { /* non permis */ }
+    if (!audio) return;
+    for (const t of [0, 0.25, 0.5]) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.25; o.connect(g).connect(audio.destination);
+      o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.13);
+    }
+  };
+  const tick = () => {
+    const live = L.active(D.sessions), el = $('#elapsed'), r = ui.rest;
+    if (el && live) { const m = Math.floor((Date.now() - live.startedAt) / 60000); el.textContent = m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); }
+    restEl.hidden = !(r && live && r.s === live.id && Date.now() - r.end < 600000);
+    if (restEl.hidden) return;
+    const left = Math.ceil((r.end - Date.now()) / 1000), over = left <= 0;
+    if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5) beep(); }
+    restEl.classList.toggle('over', over);
+    $('.lbl', restEl).textContent = over ? 'Repos terminé' : 'Repos';
+    $('b', restEl).textContent = over ? '' : L.clock(left);
+    $('.bar i', restEl).style.width = Math.max(0, Math.min(100, (left / r.total) * 100)) + '%';
+    $('[data-act=rest-stop]', restEl).textContent = over ? 'OK' : 'Passer';
+  };
+  setInterval(tick, 250);
+
+  /* ---------- actions ---------- */
+  const begin = (p, d) => {
+    if (L.active(D.sessions)) { location.hash = 'seance'; return render(); }
+    ui = { open: null, edit: null, draft: null, rest: null };
+    S.put('sessions', L.newSession(p, d, Date.now()));
+    if (route() !== 'seance') location.hash = 'seance'; else shown = '';
+    render();
+  };
+  const prog = () => D.programs[route().slice(10)];
+  // Modifie une copie puis l'enregistre ; quiet garde le champ en cours de frappe.
+  const change = (coll, doc, fn, quiet) => { const c = copy(doc); fn(c); S.put(coll, c); if (!quiet) render(); };
+  const at = (el) => ({ d: +(el.closest('[data-d]') || { dataset: {} }).dataset.d, i: +(el.closest('.item') || { dataset: {} }).dataset.i });
+  const restore = (coll, doc) => () => { S.put(coll, copy(doc)); render(); };
+  const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
+  const editLive = (fn) => { const s = L.active(D.sessions), id = current(s) && current(s).id; change('sessions', s, (c) => fn(c.items.find((i) => i.id === id), c)); };
+
+  const acts = {
+    'start': (b) => { const p = D.programs[b.dataset.p]; begin(p, p.days.find((d) => d.id === b.dataset.d)); },
+    'start-free': () => begin(null, null),
+    'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; render(); },
+    'extra': () => { ui.extra = current(L.active(D.sessions)).id; render(); },
+    'step': (b) => {
+      const inp = $('#' + b.dataset.t), s = L.active(D.sessions), e = exo(current(s).exId);
+      const inc = b.dataset.t === 'w' ? e.step || 2.5 : 1;
+      inp.value = fmt(Math.max(0, (L.parseNum(inp.value) || 0) + inc * +b.dataset.s));
+      inp.classList.remove('bad'); ui.draft[b.dataset.t] = inp.value; saveUi();
+    },
+    'validate': (b) => {
+      const wi = $('#w'), ri = $('#r');
+      const w = wi.value.trim() === '' ? 0 : L.parseNum(wi.value), r = L.parseNum(ri.value);
+      const okR = r != null && r > 0 && Number.isInteger(r);
+      wi.classList.toggle('bad', w == null); ri.classList.toggle('bad', !okR);
+      if (w == null || !okR) return toast(w == null ? 'Le poids doit être un nombre, par exemple 62,5.' : 'Indique un nombre entier de répétitions.');
+      const k = +b.dataset.k, s = L.active(D.sessions), it = current(s);
+      if (k < 0) {
+        try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
+        ui.rest = it.rest ? { s: s.id, end: Date.now() + it.rest * 1000, total: it.rest } : null;
+        ui.open = it.id;
+      }
+      ui.edit = null; ui.extra = null; ui.draft = null;
+      if (document.activeElement) document.activeElement.blur();
+      editLive((i) => { if (k < 0) i.sets.push({ x: i.exId, w, r, at: Date.now() }); else Object.assign(i.sets[k], { w, r }); });
+    },
+    'set-edit': (b) => { ui.edit = { i: current(L.active(D.sessions)).id, k: +b.dataset.k }; render(); },
+    'set-cancel': () => { ui.edit = null; render(); },
+    'set-del': (b) => {
+      const s = L.active(D.sessions); ui.edit = null; ui.draft = null; ui.open = current(s).id;
+      editLive((i) => i.sets.splice(+b.dataset.k, 1)); toast('Série supprimée.', restore('sessions', s));
+    },
+    'swap': () => {
+      const s = L.active(D.sessions), it = current(s);
+      pick('Remplacer ' + exo(it.exId).name, { first: [it.planned, ...it.alts].filter((x) => x !== it.exId), muscle: exo(it.planned).muscles[0], not: [it.exId] }, (x) => {
+        ui.open = it.id; ui.edit = null; ui.draft = null;
+        editLive((i) => { i.exId = x; }); toast('Remplacé par ' + exo(x).name + '.', () => { ui.draft = null; editLive((i) => { i.exId = it.exId; }); });
+      });
+    },
+    'live-add': () => pick('Ajouter un exercice', {}, (x) => {
+      const i = L.toSessionItem(L.newItem(x)); ui.open = i.id; ui.edit = null;
+      change('sessions', L.active(D.sessions), (c) => c.items.push(i));
+    }),
+    'live-del': () => { const s = L.active(D.sessions); ui.open = null; editLive((i, c) => c.items.splice(c.items.indexOf(i), 1)); toast('Exercice retiré de la séance.', restore('sessions', s)); },
+    'finish': () => {
+      const s = L.active(D.sessions), t = L.stats(s), miss = s.items.filter((i) => i.sets.length < i.target).length;
+      openSheet(`<h2>Terminer la séance ?</h2><p style="margin:10px 0">${t.sets ? plural(t.sets, 'série') + ' notées.' : "Aucune série notée : la séance ne sera pas gardée."}
+        ${t.sets && miss ? `Il reste des séries prévues sur ${plural(miss, 'exercice')}.` : ''}</p>
+        ${t.sets ? `<label>Commentaire<textarea id="s-note" rows="2">${esc(s.note)}</textarea></label>` : ''}
+        <div class="stack" style="margin-top:14px"><button class="pri big" data-act="finish-ok">Terminer</button>
+        <div class="row"><button data-act="close" class="grow">Continuer la séance</button>${t.sets ? '<button class="txt" data-act="abandon">Supprimer la séance</button>' : ''}</div></div>`);
+    },
+    'finish-ok': () => {
+      const s = L.active(D.sessions), note = $('#s-note'); sheet.close(); ui.rest = null;
+      if (!L.stats(s).sets) { S.del('sessions', s.id); return render(); }
+      change('sessions', s, (c) => { c.status = 'done'; c.endedAt = c.endedAt || Date.now(); c.note = note.value.trim(); }, true);
+      location.hash = 'seance-' + s.id;
+    },
+    'abandon': () => { const s = L.active(D.sessions); sheet.close(); ui.rest = null; S.del('sessions', s.id); render(); toast('Séance supprimée.', restore('sessions', s)); },
+    'reopen': (b) => {
+      if (L.active(D.sessions)) return toast("Termine d'abord la séance en cours.");
+      ui = { open: null, edit: null, draft: null, rest: null };
+      change('sessions', D.sessions[b.dataset.s], (c) => { c.status = 'active'; }, true); location.hash = 'seance';
+    },
+    'sess-del': (b) => { const s = D.sessions[b.dataset.s]; S.del('sessions', s.id); location.hash = 'historique'; toast('Séance supprimée.', restore('sessions', s)); },
+    'more': () => { ui.more = (ui.more || 60) + 60; render(); },
+
+    'prog-new': () => { const p = L.newProgram('Mon programme', Date.now()); S.put('programs', p); location.hash = 'programme-' + p.id; },
+    'prog-copy': (b) => {
+      const p = copy(D.programs[b.dataset.p]);
+      Object.assign(p, { id: L.uid(), name: p.name + ' (copie)', order: Date.now() });
+      for (const d of p.days) { d.id = L.uid(); for (const i of d.items) i.id = L.uid(); }
+      S.put('programs', p); location.hash = 'programme-' + p.id;
+    },
+    'prog-del': () => { const p = prog(); S.del('programs', p.id); location.hash = 'programmes'; toast('Programme supprimé.', restore('programs', p)); },
+    'day-add': () => change('programs', prog(), (p) => p.days.push({ id: L.uid(), name: 'Séance ' + String.fromCharCode(65 + p.days.length % 26), items: [] })),
+    'day-up': (b) => { const { d } = at(b); change('programs', prog(), (p) => swap(p.days, d, d - 1)); },
+    'day-del': (b) => { const p = prog(), { d } = at(b); change('programs', p, (c) => c.days.splice(d, 1)); toast('Séance supprimée du programme.', restore('programs', p)); },
+    'item-add': (b) => { const { d } = at(b); pick('Ajouter un exercice', {}, (x) => change('programs', prog(), (p) => p.days[d].items.push(L.newItem(x)))); },
+    'item-up': (b) => { const { d, i } = at(b); change('programs', prog(), (p) => swap(p.days[d].items, i, i - 1)); },
+    'item-down': (b) => { const { d, i } = at(b); change('programs', prog(), (p) => swap(p.days[d].items, i, i + 1)); },
+    'item-del': (b) => { const p = prog(), { d, i } = at(b); change('programs', p, (c) => c.days[d].items.splice(i, 1)); toast('Exercice retiré.', restore('programs', p)); },
+    'item-change': (b) => { const { d, i } = at(b); pick("Changer d'exercice", {}, (x) => change('programs', prog(), (p) => { const t = p.days[d].items[i]; t.exId = x; t.alts = t.alts.filter((a) => a !== x); })); },
+    'alt-add': (b) => {
+      const { d, i } = at(b), t = prog().days[d].items[i];
+      pick('Ajouter un remplacement', { muscle: exo(t.exId).muscles[0], not: [t.exId, ...t.alts] }, (x) => change('programs', prog(), (p) => p.days[d].items[i].alts.push(x)));
+    },
+    'alt-del': (b) => { const { d, i } = at(b); change('programs', prog(), (p) => p.days[d].items[i].alts.splice(+b.dataset.k, 1)); },
+
+    'exo-edit': (b) => {
+      const e = exo(b.dataset.x); sel = [...e.muscles];
+      openSheet(`<h2>Modifier l'exercice</h2><div class="stack" style="margin-top:12px"><label>Nom<input id="e-name" value="${esc(e.name)}"></label>
+        <label>Pas des boutons + et −, en kg<select id="e-step">${[0.5, 1, 1.25, 2, 2.5, 5, 10].map((n) => `<option value="${n}" ${n === e.step ? 'selected' : ''}>${fmt(n)}</option>`).join('')}</select></label>
+        <div><span class="soft sm">Muscles travaillés</span>${chips()}</div>
+        <div class="row"><button class="pri" data-act="exo-save" data-x="${esc(e.id)}">Enregistrer</button><button data-act="close">Annuler</button></div></div>`);
+    },
+    'exo-save': (b) => {
+      const name = $('#e-name').value.trim(); if (!name) return $('#e-name').classList.add('bad');
+      change('exercises', exo(b.dataset.x), (e) => Object.assign(e, { name, muscles: [...sel], step: +$('#e-step').value }), true); sheet.close(); render();
+    },
+    'chip': (b) => { const m = b.dataset.m; sel = sel.includes(m) ? sel.filter((x) => x !== m) : [...sel, m]; b.setAttribute('aria-pressed', sel.includes(m)); },
+    'pick': (b) => { const f = onPick; sheet.close(); f(keep(b.dataset.x)); },
+    'create': () => { const e = { id: L.uid(), name: $('#q').value.trim(), muscles: [...sel], step: 2.5 }; S.put('exercises', e); const f = onPick; sheet.close(); f(e.id); },
+    'close': () => sheet.close(),
+    'undo': () => { toastEl.hidden = true; if (undoFn) undoFn(); },
+    'rest-add': () => { const r = ui.rest; r.end = Math.max(r.end, Date.now()) + 30000; r.total = Math.max(r.total, (r.end - Date.now()) / 1000); r.rung = false; saveUi(); tick(); },
+    'rest-stop': () => { ui.rest = null; saveUi(); tick(); },
+  };
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+
+  const LIMITS = { sets: [1, 20], repMin: [1, 100], repMax: [1, 100], rest: [0, 900] };
+  document.addEventListener('input', (e) => {
+    const el = e.target, f = el.dataset.f;
+    if (f === 'q') return found();
+    if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); return saveUi(); }
+    if (!f || !prog()) return;
+    const [k, name] = f.split('.'), { d, i } = at(el), lim = LIMITS[name];
+    let v = el.value;
+    if (lim) {
+      v = L.parseNum(v);
+      const ok = Number.isInteger(v) && v >= lim[0] && v <= lim[1];
+      el.classList.toggle('bad', !ok); if (!ok) return;
+    }
+    change('programs', prog(), (p) => { (k === 'p' ? p : k === 'd' ? p.days[d] : p.days[d].items[i])[name] = v; }, true);
+  });
+  // En quittant un champ : une valeur refusée reprend l'ancienne, et min ≤ max.
+  document.addEventListener('change', (e) => {
+    const el = e.target, name = (el.dataset.f || '').split('.')[1];
+    if (!LIMITS[name] || !prog()) return;
+    const { d, i } = at(el), t = prog().days[d].items[i];
+    if (t.repMin > t.repMax) change('programs', prog(), (p) => { const x = p.days[d].items[i]; if (name === 'repMin') x.repMax = x.repMin; else x.repMin = x.repMax; }, true);
+    const now = prog().days[d].items[i];
+    for (const n of Object.keys(LIMITS)) { const inp = document.getElementById(n + '-' + now.id); inp.value = now[n]; inp.classList.remove('bad'); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.dataset.f !== 'draft') return;
+    e.preventDefault(); if (e.target.id === 'w') { $('#r').focus(); $('#r').select(); } else $('[data-act=validate]').click();
+  });
+  main.addEventListener('focusin', (e) => { if (e.target.dataset.f === 'draft') e.target.select(); });
+  addEventListener('hashchange', render);
+
+  S.init({
+    change: remote,
+    status: ({ state, pending, durable }) => {
+      const n = pending ? plural(pending, 'modification') + ' à envoyer' : '';
+      $('#sync').textContent = state === 'refused' ? 'Synchro arrêtée, recharge la page'
+        : state === 'local' ? (durable ? 'Sur cet appareil seulement' : 'Rien n’est enregistré ici')
+          : state === 'offline' ? 'Hors ligne' + (n ? ', ' + n : '') : state === 'loading' ? 'Connexion…' : n ? 'Envoi…' : 'Synchronisé';
+    },
+  });
+  render();
+}

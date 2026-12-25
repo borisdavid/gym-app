@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Carnet de musculation</title>
+<meta name="claude:search" content="Application de musculation en français. On y crée des programmes (exercices, séries, fourchette de répétitions, repos, muscles, commentaires, remplacements), puis on note reps et poids série par série pendant la séance, avec les performances de la dernière fois et un minuteur de repos. Bandeau rouge et disques d'haltérophilie. Carnet d'entraînement, workout tracker, gym log, comme Hevy ou Strong.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="top"><div class="wrap">
+  <nav id="tabs" aria-label="Sections">
+    <a href="#seance" data-tab="seance">Séance</a>
+    <a href="#programmes" data-tab="programmes">Programmes</a>
+    <a href="#historique" data-tab="historique">Historique</a>
+  </nav>
+  <span id="sync" role="status"></span>
+</div></header>
+<main id="main"></main>
+<div id="rest" hidden>
+  <div class="bar"><i></i></div>
+  <div class="wrap"><span class="lbl">Repos</span><b></b>
+    <button data-act="rest-add">+30 s</button><button data-act="rest-stop">Passer</button></div>
+</div>
+<div id="toast" role="status" hidden><span></span><button data-act="undo">Annuler</button></div>
+<dialog id="sheet" aria-label="Fenêtre"></dialog>
+<script src="js/catalog.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
