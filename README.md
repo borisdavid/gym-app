@@ -27,10 +27,29 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
     npx firebase emulators:exec --project demo-gym "node test/e2e.js"   # Java 25 ou plus
+    npx firebase emulators:exec --only firestore --project demo-gym "node test/sauvegarde.js"
 
 ## Mise en ligne
 
 Chaque push sur `main` met `site/` en ligne sur GitHub Pages (`.github/workflows/pages.yml`).
+
+## Sauvegarde
+
+`.github/workflows/sauvegarde.yml` lit toute la base chaque nuit et dépose une copie chiffrée dans les artefacts de
+l'action, gardée 90 jours. Le dépôt est public : seule la clé privée `cle-privee-sauvegarde.pem`, gardée hors du
+dépôt, ouvre les copies. Sans elle, elles sont perdues.
+
+- Installation, une fois, dans [Cloud Shell](https://shell.cloud.google.com) :
+  `curl -sL https://raw.githubusercontent.com/borisdavid/gym-app/main/sauvegarde/installer.sh | bash`.
+  GitHub obtient un accès en lecture seule, sans clé Google à conserver.
+- Restaurer : télécharger la copie depuis l'onglet Actions, la dézipper, puis dans Cloud Shell, avec le dépôt et la clé :
+
+      sauvegarde/dechiffrer.sh cle-privee-sauvegarde.pem base.json.gz.cms > base.json
+      TOKEN=$(gcloud auth print-access-token) node sauvegarde/restaurer.mjs base.json
+
+  Seuls les éléments absents sont remis, y compris ceux supprimés exprès. `--uid=<uid>` se limite à une personne,
+  `--remplacer` reprend aussi l'ancienne version des éléments encore présents.
+- Les comptes (adresses e-mail) ne sont pas dans la copie. Dans un nouveau projet Firebase, chacun aurait un nouvel uid.
 
 ## Appli Android
 
