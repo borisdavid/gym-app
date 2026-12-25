@@ -39,7 +39,7 @@ faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pen
 `site/js/native.js` fait le lien.
 
 - Essayer sur un émulateur : pousser sur la branche `android`.
-- Publier la version N : pousser l'étiquette `android-N` (N toujours plus grand). L'APK arrive dans les Releases,
+- Publier une version : augmenter le numéro dans `android/version.txt` sur `main`. L'APK arrive dans les Releases,
   et les applis installées proposent la mise à jour.
 - La clé de signature est dans le secret `ANDROID_SIGNING` (`motdepasse:keystore en base64`). La perdre oblige
   tout le monde à désinstaller puis réinstaller l'appli.

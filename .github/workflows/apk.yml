@@ -1,10 +1,10 @@
 name: APK Android
-# Une étiquette android-N construit la version N, signée, et la met en téléchargement.
+# Changer le numéro dans android/version.txt sur main construit cette version, signée, et la met en téléchargement.
 # La branche « android » construit une version de test et l'essaie sur un émulateur.
 on:
   push:
-    branches: [android]
-    tags: ['android-*']
+    branches: [android, main]
+    paths: ['android/**', 'site/**', 'test/android.js', '.github/workflows/apk.yml', 'package-lock.json']
 permissions:
   contents: write
 jobs:
@@ -13,6 +13,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(cat android/version.txt)
+          echo "n=$N" >> "$GITHUB_OUTPUT"
+          if gh release view "android-$N" >/dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v6
@@ -20,15 +27,15 @@ jobs:
       - run: npm ci && npm test && npx cap sync android
 
       - name: Version de test
-        if: github.ref_type == 'branch'
+        if: github.ref_name == 'android'
         run: cd android && ./gradlew assembleDebug --no-daemon -q
       - name: Émulateur
-        if: github.ref_type == 'branch'
+        if: github.ref_name == 'android'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: ReactiveCircus/android-emulator-runner@v2
-        if: github.ref_type == 'branch'
+        if: github.ref_name == 'android'
         with:
           api-level: 35
           target: google_apis
@@ -36,20 +43,21 @@ jobs:
           profile: pixel_7
           script: node test/android.js
       - uses: actions/upload-artifact@v7
-        if: always() && github.ref_type == 'branch'
+        if: always() && github.ref_name == 'android'
         with: { name: essai, path: shots }
 
       - name: Version signée
-        if: github.ref_type == 'tag'
+        if: github.ref_name == 'main' && steps.version.outputs.new == 'true'
         env:
+          VERSION: ${{ steps.version.outputs.n }}
           SIGNING: ${{ secrets.ANDROID_SIGNING }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test -n "$SIGNING" || { echo "Le secret ANDROID_SIGNING manque."; exit 1; }
-          export VERSION="${GITHUB_REF_NAME#android-}" KEYSTORE="$RUNNER_TEMP/cle.p12" KEYSTORE_PASSWORD="${SIGNING%%:*}"
+          export KEYSTORE="$RUNNER_TEMP/cle.p12" KEYSTORE_PASSWORD="${SIGNING%%:*}"
           echo "::add-mask::$KEYSTORE_PASSWORD"
           echo "${SIGNING#*:}" | base64 -d > "$KEYSTORE"
           (cd android && ./gradlew assembleRelease --no-daemon -q)
           cp android/app/build/outputs/apk/release/app-release.apk encore-une.apk
           "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs encore-une.apk | grep SHA-1
-          gh release create "$GITHUB_REF_NAME" encore-une.apk --title "Encore Une, version $VERSION" --notes "Télécharge encore-une.apk sur ton téléphone Android, puis ouvre-le."
+          gh release create "android-$VERSION" encore-une.apk --target "$GITHUB_SHA" --title "Encore Une, version $VERSION" --notes "Télécharge encore-une.apk sur ton téléphone Android, puis ouvre-le."
