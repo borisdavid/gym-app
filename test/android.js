@@ -39,7 +39,14 @@ const until = async (what, f, ms = 40000) => {
   assert.equal(await js('Capacitor.Plugins.App.getInfo().then((i) => i.build)'), '1');
   console.log('marges système', await js(`getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top')`));
   await sleep(1500); shot('1-connexion');
-  const v = await js('GymNative.versions()');
+  // Le réseau de l'émulateur arrive parfois après l'appli
+  const v = await until('la dernière version publiée', () => js('GymNative.versions()'), 60000).catch(async (e) => {
+    for (const u of ['https://api.github.com/', 'https://borisdavid.github.io/gym-app/', 'https://www.gstatic.com/generate_204']) {
+      console.log('DIAG', u, await js(`fetch('${u}', { mode: 'no-cors' }).then((r) => 'joint', (x) => String(x))`));
+    }
+    console.log('DIAG', adb('shell "ping -c1 -W3 8.8.8.8; ping -c1 -W3 api.github.com; true"').replace(/\n/g, ' | '));
+    throw e;
+  });
   assert.ok(v.mine === 1 && v.last > 1, 'dernière version publiée : ' + JSON.stringify(v));
 
   // Séance : écran allumé
