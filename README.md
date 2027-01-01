@@ -26,6 +26,9 @@ Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `typ
 `restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle
 (`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
 
+Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
+de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
+
 Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la liste commune des exercices (`plan`, avec
 `exos` pour leurs noms) et les séries de chaque membre (`members`). Chacun garde sa propre séance dans son carnet, liée par
 `team.code`, et tout le document se recalcule depuis elle : une coupure de réseau ne perd rien. Ajouter, remplacer ou retirer

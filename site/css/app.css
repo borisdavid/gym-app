@@ -64,7 +64,7 @@ label>input,label>textarea,label>select{margin-top:4px}
 /* séance */
 .live{display:grid;gap:18px;padding-top:18px}
 .exos{display:none}
-.exos button,.exolist button{display:block;width:100%;text-align:left;padding:8px 12px}
+.exos button,.exolist button,.duo.two button{display:block;width:100%;text-align:left;padding:8px 12px}
 .exolist{display:grid;gap:8px;margin-top:14px}
 .exos b,.exolist b{display:block}
 .exos [aria-current],.exolist [aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -83,6 +83,15 @@ label>input,label>textarea,label>select{margin-top:4px}
 .step button{font-size:30px;padding:0}
 .bad{border-color:var(--redtext)!important;outline:2px solid var(--redtext)}
 
+/* bi-set : une barre relie les deux exercices */
+.duo{border-left:4px solid var(--yellow);padding-left:12px}
+.duo-tag{font-weight:600;font-size:14px}
+.exos .duo,.exolist .duo{display:grid;gap:8px}
+.duo.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-bottom:16px}
+.duo.two .duo-tag{grid-column:1/-1}
+.duo.two b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.duo.two [aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
 /* équipe */
 .mates{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:8px;width:100%;text-align:left;padding:10px 12px;background:var(--panel);border-color:transparent}
 .mate{display:flex;gap:10px;align-items:center;width:100%}
@@ -93,6 +102,7 @@ label>input,label>textarea,label>select{margin-top:4px}
 
 /* programme */
 .item{border-top:1px solid var(--line)}
+.day .duo{margin-block:10px}.duo>.item:first-of-type{border-top:0}
 .item.open{padding-bottom:18px}
 .line{width:100%;display:block;text-align:left;background:none;border:0;border-radius:0;padding:12px 0}
 .line b{display:block;font-size:17px}.line span{font-weight:400;color:var(--soft)}

@@ -147,6 +147,36 @@ const OUT = process.argv[2];
   await shot(ty, '13-toutes-les-seances'); await act(ty, 'close');
   assert.deepEqual(ty.errors, []);
 
+  // Bi-set : lié dans le programme, puis une série de chaque à la suite
+  const bi = await device(browser, port, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const bid = await login(bi, 'biset'), has = async (q, re) => assert.match(await bi.textContent(q), re);
+  await act(bi, 'prog-new'); await act(bi, 'prog-empty');
+  for (const q of ['developpe couche barre', 'squat barre', 'rowing barre']) { await act(bi, 'item-add'); await choose(bi, q); }
+  const names = () => bi.locator('.item .line b').allTextContents();
+  const [un, deux, trois] = await names();
+  await act(bi, 'item-open'); await bi.selectOption('[data-f="i.duo"]', { label: 'Avec ' + trois });
+  assert.deepEqual(await names(), [un, trois, deux]);
+  await bi.fill('[data-f="i.sets"]', '2'); await bi.selectOption('[data-f="i.rest"]', '90');
+  await has('.duo-tag', /Bi-set, repos 1 min 30 après les deux/); assert.match((await bi.locator('.duo .sum').allTextContents())[1], /^2 × 8 à 12 reps$/);
+  await shot(bi, '14-biset-programme');
+  await act(bi, 'item-open', ' >> nth=2'); await bi.selectOption('[data-f="i.duo"]', '+'); await act(bi, 'close');
+  assert.equal(await bi.inputValue('[data-f="i.duo"]'), '', 'fenêtre fermée : rien ne change');
+  await bi.click('[data-tab=seance]'); await bi.waitForSelector('.hero'); await shot(bi, '14-biset-accueil'); await act(bi, 'start');
+  const serie = async (w, r) => { await bi.fill('#w', String(w)); await bi.fill('#r', String(r)); await act(bi, 'validate'); };
+  const repos = () => bi.locator('#rest').isVisible();
+  await has('h1', new RegExp(un)); await has('.entry', new RegExp('Puis ' + trois + ', sans repos')); await shot(bi, '15-biset-1');
+  await serie(60, 10); await has('h1', new RegExp(trois)); await has('.entry', /Enchaîne tout de suite/); assert.equal(await repos(), false);
+  await shot(bi, '15-biset-2'); await serie(50, 12); await has('h1', new RegExp(un)); assert.equal(await repos(), true); await shot(bi, '15-biset-3');
+  await act(bi, 'open', `:has-text("${trois}"):visible`); await act(bi, 'set-edit'); await bi.fill('#r', '11'); await act(bi, 'validate');
+  await act(bi, 'open', `:has-text("${un}"):visible`); await serie(60, 9); await bi.reload(); await bi.waitForSelector('.entry'); await has('h1', new RegExp(trois));
+  await act(bi, 'exos'); await shot(bi, '15-biset-liste'); await act(bi, 'close');
+  await serie(50, 10); await has('h1', new RegExp(deux)); await has('#toast', /Bi-set : terminé/);
+  await act(bi, 'undo'); await has('h1', new RegExp(trois)); await serie(50, 10);
+  await act(bi, 'finish'); await act(bi, 'finish-ok'); await bi.waitForSelector('text=soulevés'); await has('#main', /En bi-set avec/); await shot(bi, '16-biset-detail');
+  await bi.waitForTimeout(900); await synced(bi);
+  assert.deepEqual((await stored(bid, 'sessions'))[0].items.map((i) => i.sets.map((t) => t.r)), [[10, 9], [11, 10], []]);
+  assert.deepEqual(bi.errors, []);
+
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
   const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {
     window.calls = [];
