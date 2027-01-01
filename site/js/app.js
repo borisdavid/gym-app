@@ -104,7 +104,7 @@
 
   const viewLive = (s) => {
     const it = current(s);
-    return `<div class="wrap live"><div class="wide row"><p class="grow"><b>${esc(s.name)}</b> <span class="soft" id="elapsed"></span></p>
+    return `<div class="wrap live"><div class="wide row"><p class="grow"><b class="name-live">${esc(s.name)}</b><span id="elapsed" role="timer" aria-label="Durée de la séance">${L.elapsed(s, Date.now())}</span> <span id="step" class="soft"></span></p>
         ${s.team ? '' : '<button data-act="invite">Inviter</button>'}<button data-act="finish">Terminer</button></div>
       ${s.team ? viewMates(s, it) : ''}<nav class="exos" aria-label="Exercices">${exoList(s, it)}</nav>
       ${it ? panel(s, it) : '<section><h1>Par quoi commences-tu ?</h1><button class="pri big gap" data-act="live-add">Choisir un exercice</button></section>'}</div>`;
@@ -219,7 +219,7 @@
     const head = `<button class="line" data-act="item-open" data-x="${i.id}" aria-expanded="${open}"><b>${esc(exo(i.exId).name)}</b>
       <span class="sum">${esc(sum(day, i))}</span></button>`;
     if (!open) return `<div class="item" data-i="${ii}">${head}</div>`;
-    const mate = L.partner(day.items, i), get = (f) => f.split('.').reduce((o, k) => o[k], i), t = L.typeOf(i), T = L.TYPES, U = L.UNITS[L.unitOf(i)];
+    const mate = L.partner(day.items, i), get = (f) => (f === 'warm' ? L.warmOf(i) : f.split('.').reduce((o, k) => o[k], i)), t = L.typeOf(i), T = L.TYPES, U = L.UNITS[L.unitOf(i)];
     const n = (f, label) => `<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${get(f)}" aria-label="${label}">`;
     const pickOne = (f, label, list, say) => `<label>${label}<select id="${f}-${i.id}" data-f="i.${f}">${[...new Set([...list, get(f)])].sort((a, b) => a - b)
       .map((v) => `<option value="${v}" ${v === get(f) ? 'selected' : ''}>${say(v)}</option>`).join('')}</select></label>`;
@@ -245,7 +245,8 @@
       <p class="soft sm">${esc(muscles(i.exId))}</p>
       <label>Type de séries<select id="type-${i.id}" data-f="i.type">${Object.entries(T).map(([k, v]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
       <p class="soft sm" style="margin-top:4px">${T[t].hint}</p>
-      <label>Compter en${unitPick(`id="unit-${i.id}" data-f="i.unit"`, L.unitOf(i))}</label>
+      <div class="nums two"><label>Compter en${unitPick(`id="unit-${i.id}" data-f="i.unit"`, L.unitOf(i))}</label>
+        ${pickOne('warm', 'Échauffement', [0, 60, 120, 180, 300, 420, 600], (v) => (v ? L.fmtRest(v) : 'Aucun'))}</div>
       ${fields}${d}
       <label>Bi-set, à enchaîner sans repos<select id="duo-${i.id}" data-f="i.duo"><option value="">Non</option>${day.items.filter((x) => x !== i && (x === mate || !L.partner(day.items, x))).map((x) =>
         `<option value="${x.id}" ${x === mate ? 'selected' : ''}>Avec ${esc(exo(x.exId).name)}</option>`).join('')}<option value="+">Avec un nouvel exercice…</option></select></label>
@@ -269,6 +270,19 @@
       : '<p class="empty soft">Tes séances terminées apparaîtront ici.</p>'}</div>`;
   };
 
+  // Où est passé le temps de la séance. Rien pour les séances d'avant ce chrono.
+  const STEPS = { find: 'Trouver la machine', warm: 'Échauffement', set: 'Séries', rest: 'Repos' };
+  const viewTimes = (s) => {
+    const { total, items } = L.times(s), keys = Object.keys(STEPS).filter((k) => total[k]), say = (ms) => L.elapsed({ startedAt: 0 }, ms);
+    if (!keys.length) return '';
+    const rest = s.endedAt - s.startedAt - keys.reduce((t, k) => t + total[k], 0);
+    const line = (k, name, ms) => `<div class="t-${k}"><dt>${name}</dt><dd>${say(ms)}</dd></div>`;
+    return `<section class="times"><h2>Temps</h2><div class="split" aria-hidden="true">${keys.map((k) => `<i class="t-${k}" style="flex-grow:${total[k]}"></i>`).join('')}</div>
+      <dl>${keys.map((k) => line(k, STEPS[k], total[k])).join('')}${rest >= 30000 ? line('else', 'Autre', rest) : ''}</dl>
+      <details><summary>Détail par exercice</summary>${items.map((e) => `<h3>${esc(exo(e.x).name)}</h3><dl>${keys.filter((k) => e[k].length).map((k) =>
+        `<div><dt>${STEPS[k]}</dt><dd>${e[k].map((t) => say(t.ms)).join(' · ')}</dd></div>`).join('')}</dl>`).join('')}</details></section>`;
+  };
+
   const viewSession = (s) => {
     const t = L.stats(s);
     return `<div class="wrap" style="padding-top:20px"><a href="#historique" class="soft">Tout l'historique</a>
@@ -279,6 +293,7 @@
         ${L.partner(s.items, i) ? `<span class="soft sm" style="display:block">En bi-set avec : ${esc(exo(L.partner(s.items, i).exId).name)}</span>` : ''}
         ${x !== i.planned ? `<span class="soft sm" style="display:block">À la place de : ${esc(exo(i.planned).name)}</span>` : ''}
         <div class="tags" style="margin-top:6px">${i.sets.filter((v) => v.x === x).map((v) => `<span>${esc(L.fmtSet(v))}</span>`).join('')}</div></div></div>`).join('')).join('')}</div>
+      ${viewTimes(s)}
       <div class="row gap"><button data-act="reopen" data-s="${esc(s.id)}">Corriger la séance</button>
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
   };
@@ -409,26 +424,54 @@
   };
   const tick = () => {
     const live = L.active(D.sessions), el = $('#elapsed'), r = ui.rest;
-    N.follow(!!live, r && live && r.s === live.id && Date.now() - r.end < 600000 ? { end: r.end, title: r.pause ? 'Pause' : 'Repos', text: upcoming(live) } : null);
-    if (el && live) { const m = Math.floor((Date.now() - live.startedAt) / 60000); el.textContent = m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); }
-    restEl.hidden = !(r && live && r.s === live.id && Date.now() - r.end < 600000);
-    if (restEl.hidden) return;
+    const on = !!(r && live && r.s === live.id && (r.find || Date.now() - r.end < 600000)), what = r && (r.warm ? 'Échauffement' : r.pause ? 'Pause' : 'Repos');
+    N.follow(!!live, on && !r.find ? { end: r.end, title: what, text: upcoming(live) } : null);
+    if (el && live) {
+      const p = !live.endedAt && L.phase(live, Date.now());
+      el.textContent = L.elapsed(live, Date.now());
+      $('#step').textContent = p && p.k === 'set' ? 'Série ' + L.clock(Math.floor(p.ms / 1000)) : '';
+    }
+    restEl.hidden = !on;
+    if (!on) return;
+    const it = current(live), stop = $('[data-act=rest-stop]', restEl), name = it ? ' : ' + exo(it.exId).name : '';
+    $('[data-act=rest-add]', restEl).hidden = !!r.find;
+    if (r.find) {
+      restEl.classList.remove('over'); stop.textContent = 'J’y suis';
+      $('.lbl', restEl).textContent = 'Trouve ta machine' + name; $('b', restEl).textContent = L.clock(Math.max(0, Math.floor((Date.now() - r.find) / 1000)));
+      $('.bar i', restEl).style.width = 0;
+      return;
+    }
     const left = Math.ceil((r.end - Date.now()) / 1000), over = left <= 0;
     if (over && !r.rung) { r.rung = true; saveUi(); if (left > -5 && !N.on) beep(); }
     restEl.classList.toggle('over', over);
-    const it = current(live);
-    $('.lbl', restEl).textContent = (over ? 'C’est reparti' : r.pause ? 'Pause' : 'Repos') + (it ? ' : ' + exo(it.exId).name : '');
+    $('.lbl', restEl).textContent = (over ? (r.warm ? 'À toi' : 'C’est reparti') : what) + name;
     $('b', restEl).textContent = over ? '' : L.clock(left);
     $('.bar i', restEl).style.width = Math.max(0, Math.min(100, (left / r.total) * 100)) + '%';
-    $('[data-act=rest-stop]', restEl).textContent = over ? 'OK' : 'Passer';
+    stop.textContent = over ? 'Je commence' : 'Passer';
   };
   setInterval(tick, 250);
 
   /* ---------- actions ---------- */
+  /* Étapes : le journal (c.log) part avec la séance, le compte affiché (ui.rest) reste sur cet appareil. */
+  const count = (c, kind, i, secs, end = Date.now() + secs * 1000) => {
+    L.mark(c, kind === 'warm' ? 'warm' : 'rest', i, Date.now(), (end - Date.now()) / 1000);
+    ui.rest = { s: c.id, end, total: secs, [kind]: true };
+  };
+  // Nouvel exercice : on cherche la machine. left : fin du repos encore dû, repris s'il n'y a pas d'échauffement.
+  const seek = (c, i, left = (ui.rest && (ui.rest.find ? ui.rest.left : ui.rest.end)) || 0) => {
+    if (c.endedAt) return;
+    L.mark(c, 'find', i, Date.now()); ui.rest = { s: c.id, find: Date.now(), left };
+  };
+  // L'exercice affiché change. Un repos en cours n'est pas coupé : on regarde peut-être seulement la suite.
+  const goTo = (c, i) => {
+    const p = L.phase(c, Date.now());
+    if (i && !L.isFull(i) && L.isNew(c.items, i) && !(p && (p.k === 'rest' || p.i === i.id))) seek(c, i);
+  };
+  const unlock = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ } };
   const begin = (p, d) => {
     if (L.active(D.sessions)) { location.hash = 'seance'; return render(); }
     ui = { open: null, edit: null, draft: null, rest: null };
-    S.put('sessions', L.newSession(p, d, Date.now()));
+    const s = L.newSession(p, d, Date.now()); goTo(s, current(s)); S.put('sessions', s);
     N.askNotifications();
     if (route() !== 'seance') location.hash = 'seance'; else shown = '';
     render();
@@ -450,7 +493,7 @@
       const s = await T.join(code);
       if (live) { if (live.team) T.quit(live.team.code); S.del('sessions', live.id); }
       ui = { open: null, edit: null, draft: null, rest: null };
-      S.put('sessions', s); N.askNotifications();
+      goTo(s, current(s)); S.put('sessions', s); N.askNotifications();
       if (sheet.open) sheet.close();
       location.hash = 'seance'; render(); scrollTo(0, 0);
       toast('C’est parti, vous êtes synchronisés.');
@@ -483,7 +526,12 @@
   const advance = (before, c, i, then) => {
     const to = then === 'rest' ? L.after(c.items, i) : { item: i }, next = to.item !== i ? to.item : null;
     const secs = then === 'pause' ? i.pause : then === 'rest' && to.item && !to.chain ? i.rest : 0;
-    ui.rest = secs ? { s: c.id, end: Date.now() + secs * 1000, total: secs, pause: then === 'pause' } : null;
+    const moved = next && !to.chain && next !== L.partner(c.items, i);
+    ui.rest = null;
+    if (!to.item) L.mark(c, 'end', null, Date.now());
+    else if (moved) seek(c, next, Date.now() + secs * 1000);
+    else if (secs) count(c, then === 'pause' ? 'pause' : 'rest', to.item, secs);
+    else L.mark(c, 'set', to.item, Date.now());
     ui.edit = null; ui.draft = null; if (!L.openSet(i)) ui.extra = null;
     ui.open = next ? next.id : i.id;
     S.put('sessions', c); render();
@@ -553,9 +601,14 @@
       if (!code) return;
       b.disabled = true; await join(code); b.disabled = false;
     },
-    'open': (b) => { ui.open = b.dataset.i; ui.edit = null; ui.extra = null; if (sheet.open) sheet.close(); render(); scrollTo(0, 0); },
+    'open': (b) => {
+      const s = L.active(D.sessions), c = copy(s), n = (c.log || []).length;
+      ui.open = b.dataset.i; ui.edit = null; ui.extra = null; if (sheet.open) sheet.close();
+      goTo(c, current(c)); if ((c.log || []).length > n) S.put('sessions', c);
+      render(); scrollTo(0, 0);
+    },
     'exos': () => { const s = L.active(D.sessions); openSheet(`<div class="row"><h2 class="grow">${esc(s.name)}</h2><button data-act="close">Fermer</button></div><div class="exolist">${exoList(s, current(s))}</div>`); },
-    'extra': () => { ui.extra = current(L.active(D.sessions)).id; render(); },
+    'extra': () => { const s = L.active(D.sessions); ui.extra = current(s).id; ui.rest = null; change('sessions', s, (c) => L.startSet(c, current(c), Date.now())); },
     'step': (b) => {
       const inp = $('#' + b.dataset.t), s = L.active(D.sessions), e = exo(current(s).exId);
       const inc = b.dataset.t === 'w' ? e.step || 2.5 : L.UNITS[L.unitOf(ui.draft)].inc;
@@ -581,7 +634,7 @@
         if (t.k === 'mini' && t.parts) return editLive((i) => L.fixMini(i, k, w, [r, ...minis.filter(Boolean)]));
         return editLive((i) => { const t = i.sets[k]; if (t.r !== r && t.parts) { if (t.open) t.parts = [r]; else delete t.parts; } Object.assign(t, { w, r }); });
       }
-      try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
+      unlock();
       const c = copy(s), i = c.items.find((x) => x.id === it.id);
       advance(s, c, i, L.record(i, { w, r }, Date.now()));
     },
@@ -606,7 +659,7 @@
       pick('Remplacer ' + exo(it.exId).name, { first: [it.planned, ...it.alts].filter((x) => x !== it.exId), muscle: exo(it.planned).muscles[0], not: [it.exId] }, (x) => {
         ui.open = it.id; ui.edit = null; ui.draft = null;
         const to = (fn) => editLive((i) => { fn(i); L.touch(i, Date.now()); });
-        to((i) => L.swapTo(i, x, exo(x).unit));
+        editLive((i, c) => { L.swapTo(i, x, exo(x).unit); L.touch(i, Date.now()); seek(c, i); });
         toast('Remplacé par ' + exo(x).name + '.', () => { ui.draft = null; ui.open = it.id;
           to((i) => { for (const k of ['exId', 'unit', 'repMin', 'repMax', 'back', 'mini', 'orig']) if (it[k] === undefined) delete i[k]; else i[k] = copy(it[k]); }); });
       });
@@ -614,11 +667,11 @@
     'item-open': (b) => { ui.item = ui.item === b.dataset.x ? null : b.dataset.x; render(); },
     'live-add': () => pick('Ajouter un exercice', {}, (x) => {
       const i = L.toSessionItem(newItem(x)); L.touch(i, Date.now()); ui.open = i.id; ui.edit = null;
-      change('sessions', L.active(D.sessions), (c) => c.items.push(i));
+      change('sessions', L.active(D.sessions), (c) => { c.items.push(i); goTo(c, i); });
     }),
     'live-del': () => { 
       const it = current(L.active(D.sessions)), k = L.active(D.sessions).items.indexOf(it);
-      editLive((i, c) => L.dropItem(c, i, Date.now())); ui.open = null; render();
+      editLive((i, c) => { L.dropItem(c, i, Date.now()); ui.open = null; if (ui.rest && ui.rest.find) ui.rest = { ...ui.rest, s: '' }; goTo(c, current(c)); });
       toast('Exercice retiré de la séance.', () => { const s = L.active(D.sessions); if (s) change('sessions', s, (c) => L.backItem(c, it, k, Date.now())); });
     },
     'finish': () => {
@@ -692,13 +745,24 @@
     'create': () => { const e = { id: L.uid(), name: $('#q').value.trim(), muscles: [...sel], step: 2.5 }; S.put('exercises', e); const f = onPick; sheet.close(); f(e.id); },
     'close': () => sheet.close(),
     'undo': () => { toastEl.hidden = true; if (undoFn) undoFn(); },
-    'rest-add': () => { const r = ui.rest; r.end = Math.max(r.end, Date.now()) + 30000; r.total = Math.max(r.total, (r.end - Date.now()) / 1000); r.rung = false; saveUi(); tick(); },
-    'rest-stop': () => { ui.rest = null; saveUi(); tick(); },
+    'rest-add': () => { const r = ui.rest; r.end = Math.max(r.end, Date.now()) + 30000; r.total = Math.max(r.total, (r.end - Date.now()) / 1000); r.rung = false; saveUi();
+      change('sessions', L.active(D.sessions), (c) => { const p = (c.log || [])[(c.log || []).length - 1]; if (p && p.until) p.until = r.end; }, true); tick(); },
+    // « J'y suis », « Passer » ou « Je commence » : passe à l'étape suivante.
+    'rest-stop': () => {
+      const r = ui.rest, now = Date.now(); unlock();
+      change('sessions', L.active(D.sessions), (c) => {
+        const i = current(c), warm = L.isNew(c.items, i) && L.warmOf(i);
+        if (r.find && warm) return count(c, 'warm', i, warm);
+        if (r.find && r.left > now) return count(c, 'rest', i, (r.left - now) / 1000, r.left);
+        ui.rest = null; L.startSet(c, i, now);
+      }, true);
+      saveUi(); tick();
+    },
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
-  const LIMITS = { sets: [1, 20], backs: [1, 19], repMin: [1, 100], repMax: [1, 100], mini: [1, 100], rest: [0, 900], pause: [5, 120], pct: [5, 60], dropn: [0, 5], dropeach: [0, 1] };
+  const LIMITS = { sets: [1, 20], backs: [1, 19], repMin: [1, 100], repMax: [1, 100], mini: [1, 100], rest: [0, 900], warm: [0, 900], pause: [5, 120], pct: [5, 60], dropn: [0, 5], dropeach: [0, 1] };
   const setField = (o, path, v) => { const ks = path.split('.'), k = ks.pop(); ks.reduce((x, y) => x[y], o)[k] = v; };
   // Ces choix changent les réglages affichés.
   const amrap = (o, v) => { if (v) o.amrap = true; else delete o.amrap; };
