@@ -31,6 +31,12 @@ Unité (`UNITS` dans `logic.js`) : `unit` sur l'exercice de programme ou de séa
 comptent `repMin`, `repMax` et `r`. Chaque série faite la note dans `u`. `unit` sur un document `exercises` n'est que l'unité
 proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
 
+Lieu et machine, facultatifs, notés par leur nom : `place` sur la séance, `m` sur chaque série. Une séance reprend le lieu de la
+précédente, et un exercice la dernière machine utilisée dans ce lieu (`machineOf`) ; `machines`, sur l'exercice de séance, garde
+ce qu'on a choisi le jour même. Une machine ne se compare qu'à elle-même, dans le même lieu : valeurs proposées, et plus tard
+graphiques et conseils. Sans machine précisée, le lieu ne sépare rien : 60 kg sur une barre valent 60 kg partout.
+En équipe, lieu et machines restent personnels.
+
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 
@@ -46,7 +52,7 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js"   # Java 25 ou plus
 
 ## Mise en ligne
 

@@ -94,6 +94,11 @@ label>input,label>textarea,label>select{margin-top:4px}
 .duo.two b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .duo.two [aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 
+/* lieu et machine : discrets, une seule ligne */
+.place{display:flex;padding:0;min-height:44px;max-width:100%;text-align:left;justify-content:flex-start;color:var(--ink)}
+.place .soft{flex:none;font-weight:400}
+.pick[aria-current]{font-weight:700}.pick[aria-current]::after{content:" ✓"}
+
 /* équipe */
 .mates{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:8px;width:100%;text-align:left;padding:10px 12px;background:var(--panel);border-color:transparent}
 .mate{display:flex;gap:10px;align-items:center;width:100%}
