@@ -34,7 +34,7 @@ const OUT = process.argv[2];
   await pc.locator('[data-f="i.note"]').fill('Siège cran 4');
   await act(pc, 'item-add'); await pc.fill('#q', 'Machine maison');
   await act(pc, 'chip', '[data-m="Dos"]'); await act(pc, 'create');
-  await synced(pc); await shot(pc, '2-programme-pc');
+  await synced(pc); await pc.selectOption('[data-f="i.warm"]', '60'); await synced(pc); await shot(pc, '2-programme-pc'); assert.equal((await stored(uid, 'programs'))[0].days[0].items[1].warm, 60);
   await act(pc, 'day-add');
   await act(pc, 'item-add', ' >> nth=1'); await choose(pc, 'curl marteau');
   await synced(pc);
@@ -44,10 +44,20 @@ const OUT = process.argv[2];
   await shot(tel, '3-accueil-tel'); await shot(pc, '2b-programme-pc');
   await act(tel, 'start');
   assert.equal(await tel.inputValue('#r'), '10');
+  // Étapes : trouver la machine, échauffement, puis la série ; un seul bouton à chaque fois
+  const bar = (re) => tel.waitForFunction((r) => new RegExp(r).test(document.querySelector('#rest').innerText.replace(/\s+/g, ' ')), re);
+  await bar('^Trouve ta machine : Presse à cuisses 0:01 J’y suis$'); await shot(tel, '3b-machine-tel');
+  await act(tel, 'rest-stop'); await bar('^Échauffement : Presse à cuisses 1:5\\d \\+30 s Passer$'); await shot(tel, '3c-echauffement-tel');
+  await tel.reload(); await bar('^Échauffement'); await act(tel, 'rest-stop');
+  await tel.waitForSelector('#step:has-text("Série 0:01")'); assert.equal(await tel.locator('#rest').isVisible(), false);
+  await shot(tel, '3d-serie-tel');
   await tel.fill('#w', '100,5'); await act(tel, 'step', '[data-t=w][data-s="1"]');
   assert.equal(await tel.inputValue('#w'), '103');
   assert.equal(await tel.textContent('[data-act=validate]'), 'Valider 103 kg × 10');
   await act(tel, 'validate'); await tel.waitForSelector('#rest:not([hidden])');
+  const chrono = () => tel.textContent('#elapsed'), before = await chrono();
+  assert.match(before, /^\d+:\d\d$/, 'chrono de séance visible');
+  await tel.waitForFunction((t) => document.querySelector('#elapsed').textContent !== t, before);
   await shot(tel, '4-seance-tel');
 
   // Un changement sur PC n'efface pas la saisie en cours sur le téléphone
@@ -80,7 +90,10 @@ const OUT = process.argv[2];
 
   // Fin, historique, puis séance suivante proposée
   await act(tel, 'finish'); await tel.fill('#s-note', 'Bonne séance'); await act(tel, 'finish-ok');
-  await tel.waitForSelector('text=Bonne séance'); await shot(tel, '7-detail-tel');
+  await tel.waitForSelector('text=Bonne séance'); await tel.click('.times summary'); await shot(tel, '7-detail-tel');
+  assert.match(await tel.innerText('.times'), /Trouver la machine.*Échauffement.*Séries.*Repos.*Détail par exercice.*Presse à cuisses/s);
+  await tel.waitForTimeout(900); await synced(tel);
+  assert.deepEqual((await stored(uid, 'sessions'))[0].log.slice(0, 5).map((p) => [p.k, p.n]), [['find', 1], ['warm', 1], ['set', 1], ['rest', 2], ['find', 2]]);
   await tel.click('[data-tab=seance]');
   assert.match(await tel.textContent('.hero h1'), /Séance B/);
   await tel.click('summary'); await tel.locator('.list [data-act=start]').first().click();

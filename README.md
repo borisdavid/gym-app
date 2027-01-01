@@ -31,8 +31,22 @@ Unité (`UNITS` dans `logic.js`) : `unit` sur l'exercice de programme ou de séa
 comptent `repMin`, `repMax` et `r`. Chaque série faite la note dans `u`. `unit` sur un document `exercises` n'est que l'unité
 proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
 
+Lieu et machine, facultatifs, notés par leur nom : `place` sur la séance, `m` sur chaque série. Une séance reprend le lieu de la
+précédente, et un exercice la dernière machine utilisée dans ce lieu (`machineOf`) ; `machines`, sur l'exercice de séance, garde
+ce qu'on a choisi le jour même. Une machine ne se compare qu'à elle-même, dans le même lieu : valeurs proposées, et plus tard
+graphiques et conseils. Sans machine précisée, le lieu ne sépare rien : 60 kg sur une barre valent 60 kg partout.
+En équipe, lieu et machines restent personnels.
+
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
+
+Exercice reporté : `later` sur l'exercice de séance (et sur l'autre du bi-set). `nextItem` ne le propose qu'après tous les
+autres, et une série faite l'efface. En équipe, chacun reporte pour soi ; les autres le voient seulement dans `members`.
+
+Étapes d'une séance : `log` note chaque passage (`find` machine, `warm` échauffement, `set` série, `rest` repos ou pause,
+`end` tout est fait), avec l'exercice (`i`, `x`) et le numéro de série (`n`). Une étape dure jusqu'à la suivante ; passé `until`,
+un échauffement ou un repos devient la série, sans geste. `times` en tire le bilan de l'historique. `warm` sur un exercice est
+son échauffement en secondes (2 min si absent, 0 pour aucun).
 
 Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la liste commune des exercices (`plan`, avec
 `exos` pour leurs noms) et les séries de chaque membre (`members`). Chacun garde sa propre séance dans son carnet, liée par
@@ -50,7 +64,7 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/partage.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js && node test/plus-tard.js && node test/partage.js"   # Java 25 ou plus
 
 ## Mise en ligne
 

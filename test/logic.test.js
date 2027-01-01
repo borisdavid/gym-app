@@ -397,9 +397,110 @@ test('myo-reps et AMRAP : en secondes, avec des décimales', () => {
 test('partage : unités, myo-reps et AMRAP arrivent intacts', () => {
   const p = L.newProgram('Tout', 1), d = p.days[0];
   const t = L.newItem('c-a'), m = L.newItem('porte', 'm'); L.setType(t, 'topmyo'); t.back.amrap = true; t.mini = 6; m.repMax = 400;
-  d.items.push(t, m, { ...L.newItem('c-b'), amrap: true });
+  d.items.push(t, m, { ...L.newItem('c-b'), amrap: true, warm: 300 });
   const sent = L.toShare(p, (id) => ({ id, name: id, muscles: [], step: 2.5, ...(id === 'porte' && { unit: 'm' }) }));
   const bare = (q) => q.days[0].items.map(({ id, ...i }) => i);
   assert.deepEqual(bare(L.fromShare(sent, 2)), bare(p)); assert.equal(L.fromExo(sent.exos.porte).unit, 'm');
   sent.program.days[0].items[0].sets = 1; assert.equal(L.fromShare(sent, 2).days[0].items[0].sets, 2, 'la série de myo-reps reste');
+});
+
+test('exercice reporté : revient après tous les autres, bi-set compris', () => {
+  const of = (x, duo) => ({ ...L.toSessionItem({ ...L.newItem(x), sets: 2, duo }), id: x }), fill = (i) => { while (!L.isFull(i)) L.record(i, { w: 1, r: 8 }, 1); };
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => of(x)), items = [a, b, c, d], next = (i) => (L.nextItem(items, i && i.id) || {}).id;
+  assert.equal(next(), 'a');
+  L.setLater(items, b, true); fill(d); fill(a); assert.equal(next(a), 'c'); assert.equal(next(d), 'c', 'un oublié passe avant un reporté');
+  assert.deepEqual(L.postponed(items, c).map((i) => i.id), ['b']); assert.deepEqual(L.postponed(items, b), []);
+  L.setLater(items, c, true); assert.equal(next(c), 'b'); assert.equal(next(b), 'c', 'deux reportés alternent');
+  fill(c); assert.equal(next(b), undefined, 'plus rien d’autre à faire'); fill(b); assert.equal(next(), undefined);
+  // Bi-set interrompu après une série du premier
+  const [e, f, g] = [of('e', 'z'), of('f', 'z'), of('g')], bi = [e, f, g];
+  L.record(e, { w: 1, r: 8 }, 1); L.setLater(bi, f, true); assert.ok(e.later && f.later);
+  assert.equal(L.nextItem(bi, 'f').id, 'g'); assert.deepEqual(L.postponed(bi, g).map((i) => i.id), ['f'], 'reprend là où il en était');
+  fill(g); assert.equal(L.nextItem(bi, 'g').id, 'f'); L.setLater(bi, f, false); assert.ok(!e.later && !f.later);
+});
+test('exercice reporté : en équipe, les autres le voient sans que leur liste change', () => {
+  const { lui, plan } = equipe(), [a, b] = lui.items, at = () => L.mateAt(L.toMate(lui, 'Paul'), plan).id;
+  assert.equal(at(), a.id); L.setLater(lui.items, a, true); assert.equal(at(), b.id);
+  assert.equal(L.toPlan(a, 0).later, undefined);
+  L.setLater(lui.items, a, false); L.record(a, { w: 1, r: 8 }, 1); L.setLater(lui.items, a, true); assert.equal(at(), b.id);
+  assert.equal(L.mateAt({ ...L.toMate(lui, 'Paul'), later: 'x' }, plan).id, a.id);
+});
+
+test('deux machines ne mélangent ni leurs valeurs ni leur historique', () => {
+  const on = (m, w, r) => ({ ...set('poulie', w, r), m }), now = (place, item) => ({ id: 'now', startedAt: 9, place, items: [item] });
+  const item = (more) => ({ id: 'i', exId: 'poulie', repMin: 8, sets: [], ...more });
+  const sessions = {
+    a: sess('a', 1, [{ sets: [on('Poulie du fond', 40, 10)] }], { place: 'Basic-Fit' }),
+    b: sess('b', 2, [{ sets: [on('Poulie double', 20, 12)] }], { place: 'Basic-Fit' }),
+    c: sess('c', 3, [{ sets: [on('Poulie double', 70, 6)] }], { place: 'Maison' }),
+  };
+  const last = (place, i) => L.lastPerf(sessions, 'poulie', now(place, i), i);
+  const auto = item(), fond = item({ machines: { poulie: 'poulie du FOND' } });
+  assert.equal(L.machineOf(sessions, now('basic-fit', auto), auto), 'Poulie double', 'la dernière utilisée dans ce lieu');
+  assert.deepEqual(last('Basic-Fit', auto).sets, [on('Poulie double', 20, 12)], 'pas celle de la maison, au même nom');
+  assert.deepEqual(last('Basic-Fit', fond).sets, [on('Poulie du fond', 40, 10)]);
+  assert.equal(last('Hôtel', auto), null, 'lieu inconnu : rien à proposer');
+  assert.equal(last('Basic-Fit', item({ machines: { poulie: 'Neuve' } })), null);
+  assert.deepEqual(L.machinesIn(sessions, now('Basic-Fit', auto), 'poulie'), { mine: ['Poulie double', 'Poulie du fond'], others: [] });
+  assert.deepEqual(L.machinesIn(sessions, now('Basic-Fit', auto), 'autre').others, ['Poulie double', 'Poulie du fond']);
+  // Changée en cours d'exercice : la série de l'autre machine ne sert pas de modèle
+  assert.deepEqual(L.prefill(item({ sets: [on('Poulie double', 20, 12)] }), last('Basic-Fit', fond), 2.5, 'Poulie du fond'), { w: 40, r: 10 });
+  assert.equal(L.readName('  poulie   du fond ', ['Poulie du fond']), 'Poulie du fond');
+});
+
+test('sans machine précisée, rien ne change ; la nommer reprend les valeurs d’avant', () => {
+  const sessions = { a: sess('a', 1, [{ sets: [set('p', 40, 10)] }], { place: 'Basic-Fit' }) };
+  const i = { id: 'i', exId: 'p', sets: [set('p', 42, 9)] }, now = (place) => ({ id: 'n', startedAt: 9, place, items: [i] });
+  assert.deepEqual(L.lastPerf(sessions, 'p', now('Basic-Fit'), i), { at: 1, sets: [set('p', 40, 10)] });
+  assert.equal(L.lastPerf(sessions, 'p', now('Maison'), i).from, 'Basic-Fit');
+  L.setMachine(i, 'Poulie', '');
+  assert.equal(i.sets[0].m, 'Poulie', 'la série déjà faite aujourd’hui aussi');
+  assert.deepEqual(L.lastPerf(sessions, 'p', now('Basic-Fit'), i), { at: 1, unnamed: true, sets: [set('p', 40, 10)] });
+  assert.equal(L.lastPerf(sessions, 'p', now('Maison'), i), null);
+  L.setMachine(i, 'Autre', 'Poulie'); assert.equal(i.sets[0].m, 'Poulie', 'changer ne vaut que pour la suite');
+  const s = now('Maison'); L.setPlace(s, 'Hôtel'); assert.equal(i.machines.p, 'Autre');
+  s.items.push({ sets: [], machines: { p: 'x' } }); L.setPlace(s, ''); assert.ok(!('place' in s) && !s.items[1].machines);
+  assert.ok(!/Poulie|Autre/.test(JSON.stringify([L.toMate(s, 'B'), L.toPlan(i, 0)])), 'reste personnel en équipe');
+});
+
+test('chrono de séance : minutes, heures, séance rouverte', () => {
+  const at = (sec, extra) => L.elapsed({ startedAt: 1000, endedAt: null, ...extra }, 1000 + sec * 1000);
+  assert.equal(at(0), '0:00');
+  assert.equal(at(754), '12:34');
+  assert.equal(at(3600 + 65), '1:01:05');
+  assert.equal(at(-5), '0:00', 'horloges décalées entre deux appareils');
+  assert.equal(at(90000, { endedAt: 1000 + 1800e3 }), '30:00', 'rouverte le lendemain : durée inchangée');
+});
+
+test('étapes : machine, échauffement, séries et repos mesurés sans geste superflu', () => {
+  const i = { id: 'i', exId: 'a', sets: [] }, s = { startedAt: 0, endedAt: null, items: [i] }, S = (n) => n * 1000;
+  assert.equal(L.phase(s, 0), undefined);
+  L.mark(s, 'find', i, 0);
+  L.mark(s, 'warm', i, S(40), 120);
+  assert.equal(L.phase(s, S(100)).k, 'warm');
+  assert.deepEqual([L.phase(s, S(170)).k, L.phase(s, S(170)).ms], ['set', S(10)], 'l’échauffement fini, la série 1 commence');
+  i.sets.push({ x: 'a', r: 10 }); L.mark(s, 'rest', i, S(200), 90);
+  L.startSet(s, i, S(310)); // repos prolongé de 20 s, puis « Je commence »
+  i.sets.push({ x: 'a', r: 5, open: 'pause' }); L.mark(s, 'rest', i, S(340), 15);
+  assert.equal(L.phase(s, S(365)).ms, S(40), 'la série reprise garde son temps, sans la pause');
+  i.sets[1] = { x: 'a', r: 8 }; L.mark(s, 'end', null, S(365));
+  s.endedAt = S(400);
+  const t = L.times(s), ms = (l) => l.map((x) => x.ms / 1000);
+  assert.deepEqual(t.total, { find: S(40), warm: S(120), set: S(80), rest: S(125) });
+  assert.deepEqual([t.items.length, ms(t.items[0].set), ms(t.items[0].rest)], [1, [40, 40], [110, 15]]);
+  L.mark(s, 'set', i, S(999)); assert.equal(s.log.length, 6, 'séance rouverte : les temps ne bougent plus');
+  assert.deepEqual(L.times({ startedAt: 0, endedAt: 9 }).items, [], 'séances d’avant');
+});
+
+test('échauffement : 2 min par défaut, une fois par exercice ou par bi-set, partagé en équipe', () => {
+  const a = { ...L.newItem('a'), sets: 3 }, b = L.newItem('b'), list = [a, b];
+  assert.equal(L.warmOf(a), 120);
+  a.warm = 0; L.pair(list, a, b); assert.equal(b.warm, 0);
+  const [x, y] = list.map(L.toSessionItem);
+  assert.equal(L.warmOf(x), 0);
+  y.duo = x.duo = 'd'; assert.ok(L.isNew([x, y], y));
+  x.sets.push({ x: 'a', r: 1 }); assert.ok(!L.isNew([x, y], y));
+  assert.equal(L.fromPlan(L.toPlan({ ...x, warm: 300 }, 0)).warm, 300);
+  assert.equal(L.fromPlan({ ...L.toPlan(x, 0), warm: 1e9 }).warm, 900);
+  assert.ok(!('warm' in L.fromPlan(L.toPlan(L.toSessionItem(L.newItem('c')), 0))));
 });
