@@ -27,6 +27,10 @@ Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `typ
 (reps des mini-séries) et `drop` selon le type. `amrap`, sur l'exercice ou sur `back`, remplace la fourchette de reps. Une série faite note son rôle
 (`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
 
+Unité (`UNITS` dans `logic.js`) : `unit` sur l'exercice de programme ou de séance (`m`, `s`, absent pour des reps) dit ce que
+comptent `repMin`, `repMax` et `r`. Chaque série faite la note dans `u`. `unit` sur un document `exercises` n'est que l'unité
+proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
+
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 
@@ -51,11 +55,16 @@ Chaque push sur `main` met `site/` en ligne sur GitHub Pages (`.github/workflows
 ## Appli Android
 
 `android/` emballe `site/` avec Capacitor. `CompanionPlugin.java` et `Rest.java` ajoutent ce que le site ne peut pas
-faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pendant la séance, connexion Google du téléphone.
+faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pendant la séance, connexion Google du téléphone,
+mise à jour sans navigateur (`Update.java`).
 `site/js/native.js` fait le lien.
 
-- Essayer sur un émulateur : pousser sur la branche `android`.
-- Publier une version : augmenter le numéro dans `android/version.txt` sur `main`. L'APK arrive dans les Releases,
-  et les applis installées proposent la mise à jour (accueil et « Mon compte »), vérifiée à chaque retour dans l'appli.
+- Essayer sur un émulateur : ouvrir une pull request qui touche à `android/`, ou pousser sur la branche `android`.
+- Les applis installées proposent chaque nouveauté (accueil et « Mon compte »), vérifiée à chaque retour dans l'appli.
+  - Changement dans `site/` seulement : ne pas toucher à `android/version.txt`. La mise en ligne publie aussi les écrans
+    (`appli.json`, `appli-<version>.zip`) ; l'appli les télécharge et se recharge sur place. Si de nouveaux écrans
+    ne démarrent pas, l'ouverture suivante revient à ceux de l'APK.
+  - Changement dans `android/` (ou de Capacitor) : augmenter le numéro dans `android/version.txt`. L'APK arrive dans les
+    Releases ; l'appli le télécharge, et Android demande de confirmer l'installation.
 - La clé de signature est dans le secret `ANDROID_SIGNING` (`motdepasse:keystore en base64`). La perdre oblige
   tout le monde à désinstaller puis réinstaller l'appli.

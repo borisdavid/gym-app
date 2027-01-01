@@ -29,10 +29,11 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-/** Ce que le site ne peut pas faire seul : repos sur l'écran verrouillé, écran allumé, compte Google. */
+/** Ce que le site ne peut pas faire seul : repos sur l'écran verrouillé, écran allumé, compte Google, mise à jour. */
 @CapacitorPlugin(
     name = "Companion",
     permissions = @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
@@ -132,6 +133,38 @@ public class CompanionPlugin extends Plugin {
                 }
             }
         );
+    }
+
+    // Hors du fil des plugins : un repos peut démarrer pendant le téléchargement.
+    @PluginMethod
+    public void updateWeb(PluginCall call) {
+        new Thread(() -> {
+            try {
+                String dir = Update.web(getContext(), call.getString("url"), call.getString("id"));
+                call.resolve();
+                getBridge().setServerBasePath(dir); // recharge la page
+            } catch (IOException | RuntimeException e) {
+                call.reject(String.valueOf(e.getMessage()), "update");
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void updateApk(PluginCall call) {
+        new Thread(() -> {
+            try {
+                getContext().startActivity(Update.apk(getContext(), call.getString("url")));
+                call.resolve();
+            } catch (IOException | RuntimeException e) {
+                call.reject(String.valueOf(e.getMessage()), "update");
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void ready(PluginCall call) {
+        Update.ready(getContext());
+        call.resolve();
     }
 
     @PluginMethod

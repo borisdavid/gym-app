@@ -197,38 +197,77 @@ const OUT = process.argv[2];
   await fait(14); await voit('.entry', /Mini-série 1.*Vise 8 reps.*15 s de pause/s); assert.match(await reste(), /Pause.*0:1[45]/s);
   assert.equal(await my.inputValue('#r'), '8'); await shot(my, '18-myo-2'); await fait(); await voit('.entry', /Mini-série 2/);
   await my.reload(); await my.waitForSelector('.entry'); await fait(); await shot(my, '18-myo-3');
-  await act(my, 'set-edit', ' >> nth=1'); await shot(my, '18-myo-corriger'); await my.fill('#mini2', '7'); await act(my, 'validate');
-  await voit('section', /75 kg × 14, puis 8\+7.*Exercice terminé/s); await act(my, 'open', '.pri');
+  await act(my, 'set-edit', ' >> nth=1'); await shot(my, '18-myo-corriger'); await my.fill('#mini2', '7,5'); await act(my, 'validate');
+  await voit('section', /75 kg × 14, puis 8\+7,5.*Exercice terminé/s); await act(my, 'open', '.pri');
   await voit('h1', /Pec deck/); await fait(15, '40'); assert.match(await reste(), /Pause.*0:(20|19)/s); await fait(6); await act(my, 'set-stop');
   await voit('h1', /Squat/); await voit('.entry', /AMRAP.*Autant de reps que possible/s); await shot(my, '18-amrap'); await fait(23, '60');
   await act(my, 'finish'); await act(my, 'finish-ok'); await my.waitForSelector('text=soulevés'); await shot(my, '18-myo-detail');
   await my.waitForTimeout(900); await synced(my);
   assert.deepEqual((await stored(myid, 'sessions'))[0].items.map((i) => i.sets.map((t) => [t.r, t.parts || 0, !!t.open])),
-    [[[6, 0, false], [29, [14, 8, 7], false]], [[21, [15, 6], false]], [[23, 0, false]]]);
-  await my.click('[data-tab=seance]'); await act(my, 'start'); await fait(6); await fait(); await voit('.entry', /Mini-série 1.*Dernière fois : 75 kg × 14, puis 8\+7/s);
+    [[[6, 0, false], [29.5, [14, 8, 7.5], false]], [[21, [15, 6], false]], [[23, 0, false]]]);
+  await my.click('[data-tab=seance]'); await act(my, 'start'); await fait(6); await fait(); await voit('.entry', /Mini-série 1.*Dernière fois : 75 kg × 14, puis 8\+7,5/s);
   assert.deepEqual(my.errors, []);
+  // Unités : mètres et secondes à la place des reps, et valeurs décimales
+  const un1 = await device(browser, port, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  const nid = await login(un1, 'unites'), lit = (q, re) => un1.textContent(q).then((t) => assert.match(t, re));
+  await act(un1, 'prog-new'); await act(un1, 'prog-empty');
+  await act(un1, 'item-add'); await un1.fill('#q', 'Marche lourde'); await act(un1, 'create');
+  await un1.selectOption('[data-f="i.unit"]', 'm'); await lit('.item.open', /Mètres visés/);
+  await un1.fill('[data-f="i.repMax"]', '150'); await un1.locator('[data-f="i.repMax"]').blur();
+  await lit('.item.open .sum', /^3 × 20 à 150 m, repos 2 min$/);
+  await un1.locator('.item.open').scrollIntoViewIfNeeded(); await shot(un1, '17-unite-programme');
+  await act(un1, 'item-add'); await choose(un1, 'presse a cuisses');
+  await un1.click('[data-tab=seance]'); await act(un1, 'start');
+  await lit('.entry', /Vise 20 à 150 m.*tenir sur 20 à 150 m/s);
+  await un1.fill('#w', '32,25'); await act(un1, 'step', '[data-t=r][data-s="1"]'); await lit('[data-act=validate]', /^Valider 32,25 kg × 25 m$/);
+  await shot(un1, '18-unite-seance');
+  await un1.selectOption('#unit', 's'); await lit('.entry', /Vise 30 à 60 s/); assert.equal(await un1.inputValue('#w'), '32,25', 'le poids tapé reste');
+  await un1.selectOption('#unit', 'm'); await un1.fill('#r', '42.5'); await act(un1, 'validate');
+  await lit('.done', /32,25 kg × 42,5 m/); assert.equal(await un1.locator('#unit').count(), 0);
+  await act(un1, 'swap'); await choose(un1, 'hack'); await lit('.entry', /Vise 8 à 12 reps/); await act(un1, 'undo'); await lit('.entry', /Vise 20 à 40 m/);
+  await act(un1, 'set-edit'); await un1.fill('#r', 'x'); await act(un1, 'validate'); await lit('#toast', /nombre de mètres/);
+  await un1.fill('#r', '40'); await act(un1, 'validate'); await lit('.done', /32,25 kg × 40 m/);
+  await act(un1, 'exos'); await act(un1, 'open', ':has-text("Presse"):visible'); await un1.fill('#w', '100'); await un1.fill('#r', '8,5'); await shot(un1, '18-decimales'); await act(un1, 'validate'); await lit('.done', /100 kg × 8,5/);
+  await act(un1, 'exos'); await act(un1, 'live-add', ':visible'); await choose(un1, 'farmers'); await lit('.entry', /Vise 20 à 40 m/);
+  await act(un1, 'finish'); await act(un1, 'finish-ok'); await un1.waitForSelector('text=soulevés'); await lit('#main', /850 kg soulevés.*32,25 kg × 40 m/s);
+  await un1.waitForTimeout(900); await synced(un1);
+  assert.deepEqual((await stored(nid, 'sessions'))[0].items.map((i) => i.sets.map((t) => [t.w, t.r, t.u])), [[[32.25, 40, 'm']], [[100, 8.5, undefined]], []]);
+  assert.deepEqual(un1.errors, []);
 
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
   const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {
     window.calls = [];
     const log = (n) => (a) => { window.calls.push([n, a]); return Promise.resolve({}); };
     window.Capacitor = { isNativePlatform: () => true, Plugins: {
-      Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut'].map((n) => [n, log(n)])),
+      Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut', 'ready'].map((n) => [n, log(n)])
+        .concat(['updateWeb', 'updateApk'].map((n) => [n, (a) => { log(n)(a); return new Promise((ok, no) => { window.installed = (e) => (e ? no(new Error(e)) : ok({})); }); }]))),
       App: { getInfo: async () => ({ build: '1' }), addListener: (e, f) => { window.back = f; }, minimizeApp: log('minimize') } } };
   });
-  let tag = 'android-1';
-  await apk.route(/api\.github\.com/, (r) => (tag ? r.fulfill({ json: { tag_name: tag }, headers: { 'access-control-allow-origin': '*' } }) : r.abort()));
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), cors = { 'access-control-allow-origin': '*' };
+  let tag = 'android-1', web = { apk: 1, web: A };
+  await apk.route(/version\.txt$/, (r) => r.fulfill({ body: A + '\n' }));
+  await apk.route(/gym-app\/appli\.json$/, (r) => r.fulfill({ json: web, headers: cors }));
+  await apk.route(/api\.github\.com/, (r) => (tag ? r.fulfill({ json: { tag_name: tag }, headers: cors }) : r.abort()));
   await login(apk, 'apk');
   await apk.reload(); await synced(apk);
-  // Mise à jour : à jour, puis une version sort pendant que l'appli reste ouverte
-  await act(apk, 'account'); await apk.waitForSelector('#maj >> text=Tu as la version 1, la plus récente.');
-  tag = null; await act(apk, 'update-check'); await apk.waitForSelector('#maj >> text=Recherche impossible');
-  tag = 'android-2'; await act(apk, 'update-check');
-  await apk.waitForSelector('#maj a:has-text("Installer la version 2")'); await shot(apk, '10-mise-a-jour');
-  assert.match(await apk.getAttribute('#maj a', 'href'), /latest\/download\/encore-une\.apk$/); await act(apk, 'close');
-  assert.equal(await apk.locator('#main a:has-text("Installer la version 2")').count(), 1, 'aussi sur l\'accueil'); await shot(apk, '10-accueil-maj');
+  // Mise à jour : à jour, puis de nouveaux écrans, puis un APK sortent pendant que l'appli reste ouverte
+  const maj = (t) => apk.waitForSelector('#maj >> text=' + t);
+  await act(apk, 'account'); await act(apk, 'update-check'); await maj('Tu as la version la plus récente.');
+  tag = null; await act(apk, 'update-check'); await maj('Recherche impossible');
+  tag = 'android-1'; web = { apk: 2, web: B }; await act(apk, 'update-check'); await maj('Tu as la version la plus récente.'); // écrans en avance sur l'APK
+  web = { apk: 1, web: B }; await act(apk, 'update-check'); await maj('Une nouvelle version est prête.'); await shot(apk, '10-mise-a-jour'); await act(apk, 'close');
+  await shot(apk, '10-accueil-maj');
+  const go = async (error) => {
+    await act(apk, 'update-go', ':visible'); await apk.waitForSelector('#main button:disabled:has-text("Téléchargement…")');
+    await apk.evaluate((e) => window.installed(e), error); await apk.waitForSelector('#main [data-act=update-go]:enabled');
+    return apk.evaluate(() => window.calls.pop());
+  };
+  assert.deepEqual(await go(), ['updateWeb', { url: `https://borisdavid.github.io/gym-app/appli-${B}.zip`, id: B }]);
+  await go('coupure'); await apk.waitForSelector('#toast >> text=La mise à jour a échoué');
   tag = 'android-3'; await apk.evaluate(() => { const t = Date.now(); window.realNow = Date.now; Date.now = () => t + 7e5; document.dispatchEvent(new Event('visibilitychange')); });
-  await apk.waitForSelector('#main a:has-text("Installer la version 3")'); await apk.evaluate(() => { Date.now = window.realNow; });
+  await act(apk, 'account'); await maj('Android te demandera de confirmer.'); await act(apk, 'close'); await apk.evaluate(() => { Date.now = window.realNow; });
+  const [quoi, { url }] = await go(); assert.equal(quoi, 'updateApk'); assert.match(url, /latest\/download\/encore-une\.apk$/);
+  assert.equal(await apk.evaluate(() => { const n = window.calls.length; window.calls = window.calls.filter((c) => c[0] !== 'ready'); return n - window.calls.length; }), 1, 'écrans confirmés au démarrage');
   await act(apk, 'prog-new'); await act(apk, 'prog-tpl');
   await shot(apk, '10-accueil-apk'); await act(apk, 'start'); await apk.fill('#w', '40'); await act(apk, 'validate');
   await apk.waitForTimeout(700);
@@ -243,8 +282,8 @@ const OUT = process.argv[2];
 
   // Site : une version mise en ligne pendant que la page est ouverte
   await act(tel, 'account'); await act(tel, 'update-check'); await tel.waitForSelector('#maj >> text=Tu as la version la plus récente.');
-  server.release = 'v2'; await act(tel, 'update-check'); await tel.waitForSelector('#maj [data-act=update-reload]');
-  await Promise.all([tel.waitForEvent('load'), act(tel, 'update-reload', ':visible')]); await synced(tel);
+  server.release = 'v2'; await act(tel, 'update-check'); await tel.waitForSelector('#maj [data-act=update-go]');
+  await Promise.all([tel.waitForEvent('load'), act(tel, 'update-go', ':visible')]); await synced(tel);
 
   // Sauvegarde : exportée par Boris, importée chez son proche
   await act(tel, 'account'); await shot(tel, '8b-compte-tel');

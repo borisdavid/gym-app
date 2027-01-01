@@ -18,6 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: node --test test/logic.test.js
+      # Pour l'appli Android : les écrans en un fichier, leur version, et l'APK qu'ils demandent.
+      - run: |
+          WEB=$(git rev-parse HEAD:site)
+          echo "$WEB" > site/version.txt
+          (cd site && zip -qr "../appli-$WEB.zip" .) && mv "appli-$WEB.zip" site/
+          echo "{\"apk\": $(cat android/version.txt), \"web\": \"$WEB\"}" > site/appli.json
       - run: sed -i "s/__VERSION__/${GITHUB_SHA}/" site/sw.js
       - uses: actions/upload-pages-artifact@v5
         with:
