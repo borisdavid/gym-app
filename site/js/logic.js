@@ -147,10 +147,46 @@
     const k = items.findIndex((i) => i.id === id);
     return [...items.slice(k + 1), ...items.slice(0, k)].find((i) => !isFull(i)) || null;
   };
+  /* Bi-set : deux exercices qui portent le même duo, une série de chacun à la suite, le repos après les deux.
+     Dans un programme, ils se suivent et partagent leur nombre de séries et leur repos. */
+  const partner = (items, i) => (i.duo && items.find((x) => x !== i && x.duo === i.duo)) || null;
+  // Regroupe les bi-sets : [[a], [b, c], [d]].
+  const blocks = (items) => items.reduce((out, i) => {
+    const b = out[out.length - 1];
+    if (b && b.length === 1 && i.duo && b[0].duo === i.duo) b.push(i); else out.push([i]);
+    return out;
+  }, []);
+  // Aligne l'autre exercice sur celui-ci. Un top set a toujours au moins un back-off.
+  const even = (items, i) => {
+    const p = partner(items, i);
+    if (!p) return;
+    i.sets = p.sets = Math.max(i.sets, [i, p].some((x) => typeOf(x) === 'top') ? 2 : 1); p.rest = i.rest;
+  };
+  const unpair = (items, i) => { const p = partner(items, i); if (p) delete p.duo; delete i.duo; };
+  // Place p juste après i et les lie.
+  const pair = (items, i, p) => {
+    unpair(items, i); unpair(items, p);
+    if (items.includes(p)) items.splice(items.indexOf(p), 1);
+    items.splice(items.indexOf(i) + 1, 0, p);
+    i.duo = p.duo = uid(); even(items, i);
+  };
+  // Monte (-1) ou descend (1) un exercice : dans son bi-set d'abord, sinon le bi-set se déplace entier.
+  const move = (items, k, dir) => {
+    const bs = blocks(items), n = bs.findIndex((b) => b.includes(items[k])), b = bs[n];
+    if (b[b.indexOf(items[k]) + dir]) b.reverse();
+    else if (bs[n + dir]) [bs[n], bs[n + dir]] = [bs[n + dir], b];
+    items.splice(0, items.length, ...bs.flat());
+  };
+  // Où aller après une série finie de i. chain : sans repos, l'autre exercice du bi-set a une série de retard.
+  const after = (items, i) => {
+    const p = partner(items, i);
+    if (p && !isFull(p)) return { item: p, chain: p.sets.length < i.sets.length };
+    return { item: isFull(i) ? nextItem(items, i.id) : i, chain: false };
+  };
   const toSessionItem = (it) => ({
     id: uid(), planned: it.exId, exId: it.exId, target: it.sets, repMin: it.repMin, repMax: it.repMax,
     rest: it.rest, note: it.note, alts: [...it.alts], sets: [],
-    ...JSON.parse(JSON.stringify({ type: typeOf(it), back: it.back, pause: it.pause, drop: it.drop })),
+    ...JSON.parse(JSON.stringify({ type: typeOf(it), back: it.back, pause: it.pause, drop: it.drop, duo: it.duo })),
   });
   const newSession = (program, day, now) => ({
     id: uid(), status: 'active', startedAt: now, endedAt: null, note: '',
@@ -214,7 +250,7 @@
 
   // Le commentaire reste personnel : c'est souvent un réglage de machine.
   const toPlan = (i, n) => JSON.parse(JSON.stringify({ id: i.id, n, at: i.at || 0, planned: i.planned, exId: i.exId, target: i.target,
-    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, back: i.back, pause: i.pause, drop: i.drop }));
+    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, back: i.back, pause: i.pause, drop: i.drop, duo: i.duo }));
   // Ce qui vient d'un autre compte est relu champ par champ ; null si inutilisable.
   const fromPlan = (p) => {
     if (!p || !okId(p.id) || !okId(p.exId) || !okId(p.planned)) return null;
@@ -224,6 +260,7 @@
     if (T.back) i.back = { repMin: k(p.back, 'repMin', 8), repMax: k(p.back, 'repMax', 12), pct: num((p.back || {}).pct, 5, 60, 15) };
     if (T.pause) i.pause = num(p.pause, 5, 120, T.pause);
     if (canDrop(i) && p.drop) i.drop = { n: Math.round(num(p.drop.n, 1, 5, 1)), pct: num(p.drop.pct, 5, 60, 20), each: !!p.drop.each };
+    if (okId(p.duo)) i.duo = p.duo;
     return i;
   };
   const fromExo = (e) => (e && okId(e.id) && typeof e.name === 'string' && e.name.trim() ? { id: e.id, name: e.name.slice(0, 80),
@@ -272,14 +309,14 @@
     const items = planItems(plan).map((i) => ({ ...i, sets: ((m.sets || {})[i.id] || []).filter((t) => t && Number.isFinite(t.r)) }));
     const lastAt = (i) => Math.max(0, ...i.sets.map((t) => t.at || 0));
     const last = items.filter((i) => i.sets.length).sort((a, b) => lastAt(b) - lastAt(a))[0];
-    let i = last && isFull(last) ? nextItem(items, last.id) : last || items[0];
+    let i = !last ? items[0] : openSet(last) ? last : after(items, last).item;
     const end = !i; if (end) i = last;
     // Tant que je suis sur l'exercice qu'il vient de finir, sa dernière série m'intéresse encore.
     if (last && here === last.id) i = last;
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

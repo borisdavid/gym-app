@@ -194,6 +194,43 @@ test('deuxième séance : chaque type repropose exactement la première', () => 
   }
 });
 
+/* bi-sets */
+const jour = () => { const l = ['a', 'b', 'c', 'd'].map(L.newItem); L.pair(l, l[0], l[2]); return l; };
+const ids = (l) => l.map((i) => i.exId).join('');
+test('bi-set : lier rapproche les deux et aligne séries et repos', () => {
+  const l = ['a', 'b', 'c'].map(L.newItem); Object.assign(l[0], { sets: 4, rest: 60 }); L.setType(l[2], 'restpause');
+  L.pair(l, l[0], l[2]);
+  assert.equal(ids(l), 'acb'); assert.deepEqual([l[1].sets, l[1].rest], [4, 60]);
+  L.pair(l, l[1], l[2]); // changer de partenaire libère l'ancien
+  assert.equal(l[0].duo, undefined); assert.equal(L.partner(l, l[1]), l[2]);
+  L.setType(l[1], 'top'); l[1].sets = 1; L.even(l, l[1]); assert.deepEqual([l[1].sets, l[2].sets], [2, 2]);
+  L.unpair(l, l[2]); assert.ok(l.every((i) => !i.duo));
+});
+test('bi-set : on le déplace entier, ou on inverse ses deux exercices', () => {
+  const go = (k, dir) => { const l = jour(); L.move(l, k, dir); return ids(l); };
+  assert.equal(ids(jour()), 'acbd');
+  assert.deepEqual([go(1, 1), go(2, -1), go(0, 1), go(1, -1), go(0, -1), go(3, 1)], ['bacd', 'bacd', 'cabd', 'cabd', 'acbd', 'acbd']);
+});
+test('bi-set : une série de chaque, repos après les deux, puis exercice suivant', () => {
+  const s = L.newSession(null, { id: 'j', name: 'J', items: jour() }, 1), log = [];
+  let i = s.items[0];
+  while (i && i.exId !== 'b') { L.record(i, { w: 1, r: 8 }, 1); const a = L.after(s.items, i); log.push(i.exId + (a.chain ? '' : '.')); i = a.item; }
+  assert.equal(log.join(''), 'ac.ac.ac.'); assert.equal(i.exId, 'b');
+});
+test('bi-set : commencer par le second, et séries en nombre différent', () => {
+  const s = L.newSession(null, { id: 'j', name: 'J', items: jour() }, 1), [a, c] = s.items, did = (i) => { L.record(i, { w: 1, r: 8 }, 1); return L.after(s.items, i); };
+  a.target = 1;
+  assert.deepEqual(did(c), { item: a, chain: true }); assert.deepEqual(did(a), { item: c, chain: false });
+  assert.deepEqual(did(c), { item: c, chain: false });
+  L.dropItem(s, a, 1); assert.equal(L.partner(s.items, c), null);
+});
+test('bi-set : transmis à l’équipe, et le partenaire est vu sur le bon exercice', () => {
+  const s = L.newSession(null, { id: 'j', name: 'J', items: jour() }, 1), plan = Object.fromEntries(s.items.map((i, n) => [i.id, L.toPlan(i, n)]));
+  const lui = { ...s, items: L.planItems(plan) }; assert.equal(L.partner(lui.items, lui.items[0]).exId, 'c');
+  L.record(lui.items[0], { w: 1, r: 8 }, 1); assert.equal(L.mateAt(L.toMate(lui, 'Paul'), plan).exId, 'c');
+  assert.equal(L.fromPlan({ ...plan[s.items[0].id], duo: '<b>' }).duo, undefined);
+});
+
 /* séance en équipe */
 const equipe = () => {
   const p = L.newProgram('P', 1); p.days[0].items = [L.newItem('a'), L.newItem('b')];
