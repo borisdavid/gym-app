@@ -302,32 +302,36 @@
   };
 
   /* ---------- mise à jour ---------- */
-  // APK : lien vers la dernière version. Site : recharger suffit, le service worker a déjà tout.
-  let upd = null, updText = '', updAt = 0;
-  const updButton = () => (upd.url ? `<a class="btn" href="${upd.url}">${upd.label}</a>` : `<button data-act="update-reload">${upd.label}</button>`);
+  // Appli Android : téléchargée et appliquée sur place. Site : recharger suffit, le service worker a déjà tout.
+  let upd = null, updText = '', updAt = 0, updBusy = false;
+  const updButton = () => `<button data-act="update-go"${updBusy ? ' disabled' : ''}>${updBusy ? 'Téléchargement…' : 'Mettre à jour l’appli'}</button>`;
   const updLine = () => (updText ? `<p class="soft sm" role="status">${updText}</p>` : '') + (upd ? updButton() : '<button data-act="update-check">Chercher une mise à jour</button>');
   const showUpdate = () => { const el = $('#maj'); if (el) el.innerHTML = updLine(); if (me) remote(); };
   const checkUpdate = async (asked) => {
-    if (!asked && Date.now() - updAt < 6e5) return;
+    if (updBusy || (!asked && Date.now() - updAt < 6e5)) return;
     updAt = Date.now();
     if (asked) { updText = 'Recherche…'; showUpdate(); }
     try {
       if (N.on) {
-        const v = await N.versions();
-        upd = v.last > v.mine ? { label: 'Installer la version ' + v.last, url: v.url } : null;
-        updText = `Tu as la version ${v.mine}${upd ? '.' : ', la plus récente.'}`;
+        upd = await N.update();
       } else {
         const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
         if (reg) await reg.update();
         const w = reg && (reg.installing || reg.waiting);
         if (w) {
           await new Promise((ok, no) => { const f = () => { if (w.state === 'activated') ok(); else if (w.state === 'redundant') no(new Error('installation')); }; w.addEventListener('statechange', f); f(); });
-          upd = { label: 'Mettre à jour l’appli' };
+          upd = {};
         }
-        updText = upd ? 'Une nouvelle version est prête.' : asked ? 'Tu as la version la plus récente.' : '';
       }
+      updText = upd && upd.apk ? 'Une nouvelle version est prête. Android te demandera de confirmer.' : upd ? 'Une nouvelle version est prête.' : asked ? 'Tu as la version la plus récente.' : '';
     } catch { updAt = 0; updText = asked ? 'Recherche impossible. Vérifie ta connexion et réessaie.' : ''; }
     showUpdate();
+  };
+  const goUpdate = async () => {
+    if (!N.on) return location.reload();
+    updBusy = true; showUpdate();
+    try { await N.install(upd); } catch { toast('La mise à jour a échoué. Vérifie ta connexion et réessaie.'); }
+    updBusy = false; showUpdate();
   };
 
   /* ---------- fenêtres ---------- */
@@ -484,7 +488,7 @@
       <div class="row"><button data-act="export">Exporter</button><label class="btn" style="color:var(--ink);font-size:16px">Importer<input type="file" id="import" accept=".json,application/json" hidden></label></div>
       <button class="txt" data-act="logout">Se déconnecter</button></div>`),
     'update-check': async () => { await checkUpdate(true); },
-    'update-reload': () => location.reload(),
+    'update-go': goUpdate,
     'export': () => file('encore-une-' + new Date().toLocaleDateString('sv') + '.json', JSON.stringify(S.backup(), null, 1)),
     'logout': (b) => {
       if (S.pending() && !b.dataset.sure) {
@@ -751,7 +755,7 @@
     }
     render();
   });
-  render();
+  render(); N.ready();
   N.onBack(() => {
     if (sheet.open) sheet.close(); else if (me && route() !== 'seance') location.hash = 'seance'; else return false;
     return true;
@@ -763,7 +767,7 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!N.on && 'serviceWorker' in navigator) {
     // Une nouvelle version prend la place d'une ancienne : la page ouverte est à recharger.
-    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { upd = { label: 'Mettre à jour l’appli' }; showUpdate(); });
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { upd = {}; showUpdate(); });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }
