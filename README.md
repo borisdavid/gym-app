@@ -26,6 +26,10 @@ Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `typ
 `restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle
 (`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
 
+Unité (`UNITS` dans `logic.js`) : `unit` sur l'exercice de programme ou de séance (`m`, `s`, absent pour des reps) dit ce que
+comptent `repMin`, `repMax` et `r`. Chaque série faite la note dans `u`. `unit` sur un document `exercises` n'est que l'unité
+proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
+
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 

@@ -290,3 +290,39 @@ test('équipe : où en est le partenaire', () => {
   b.sets = [4, 5, 6].map((k) => ({ x: 'b', w: 20, r: 9, at: k }));
   assert.equal(at(a.id).end, true);
 });
+
+test('unités : mètres ou secondes à la place des reps', () => {
+  const i = L.newItem('p', 'm');
+  assert.equal(L.summary(i), '3 × 20 à 40 m');
+  L.setType(i, 'top'); assert.equal(L.summary(i), 'Top set 20 à 40 m, puis 2 × 20 à 40 m', 'le type garde l’unité');
+  L.setUnit(i, ''); assert.equal(L.summary(i), 'Top set 5 à 8, puis 2 × 8 à 12'); assert.ok(!('unit' in i));
+  const w = L.toSessionItem(L.newItem('p', 'm'));
+  L.record(w, { w: 32, r: 42.5 }, 1);
+  assert.equal(L.fmtSet(w.sets[0]), '32 kg × 42,5 m');
+  assert.equal(L.stats({ items: [w], startedAt: 0 }).volume, 0, 'des mètres ne font pas de kilos soulevés');
+  const reps = L.toSessionItem(L.newItem('p'));
+  assert.deepEqual(L.prefill(reps, { sets: w.sets }), { w: 32, r: 8 }, 'des mètres ne sont pas proposés comme des reps');
+  assert.equal(L.fromPlan({ ...L.toPlan(w, 0), unit: 'constructor' }).unit, undefined);
+});
+
+test('unités : un remplaçant compté autrement change la fourchette, le retour la rend', () => {
+  const i = L.toSessionItem({ ...L.newItem('p', 'm'), repMin: 50, repMax: 60 });
+  L.swapTo(i, 'q', undefined); assert.deepEqual([i.unit, i.repMin, i.repMax], [undefined, 8, 12]);
+  L.swapTo(i, 'p', undefined); assert.deepEqual([i.unit, i.repMin, i.repMax, i.orig], ['m', 50, 60, undefined]);
+});
+
+test('unités en équipe : le choix suit chez les autres, sauf séries déjà faites', () => {
+  const i = { ...L.toSessionItem(L.newItem('p')), id: 'a', at: 1 };
+  const plan = { a: L.toPlan({ ...i, unit: 'm', repMin: 20, repMax: 50, at: 5 }, 0) };
+  const mine = (sets) => ({ items: [{ ...i, sets }], team: { code: 'X' } });
+  const m = L.teamMerge(mine([]), plan);
+  assert.deepEqual([m.session.items[0].unit, m.session.items[0].repMax, m.news], ['m', 50, [{ unit: 'p', to: 'm' }]]);
+  assert.equal(L.teamMerge(mine([set('p', 10, 8)]), plan).session, null);
+});
+
+test('reps décimales : total et affichage sans erreur d’arrondi', () => {
+  const i = live('restpause', { sets: 1, repMin: 1, repMax: 1 });
+  L.record(i, { w: 50.25, r: 0.1 }, 1); L.record(i, { w: 50.25, r: 0.2 }, 2);
+  assert.equal(L.fmtSet(i.sets[0]), '50,25 kg × 0,3 (0,1+0,2)');
+  assert.deepEqual(L.prefill(i, null), { w: 50.25, r: 0.7 });
+});

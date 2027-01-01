@@ -12,7 +12,7 @@
   const others = (d) => Object.entries((d && d.members) || {}).filter(([uid]) => uid !== me.uid)
     .map(([, m]) => ({ ...m, name: String(m.name || 'Partenaire').slice(0, 30) }));
   const exosOf = (items) => plain(Object.fromEntries(items.flatMap((i) => [i.planned, i.exId, ...i.alts])
-    .map((id) => { const { name, muscles, step } = me.exo(id); return [id, { id, name, muscles, step: step || 2.5 }]; })));
+    .map((id) => { const { name, muscles, step, unit } = me.exo(id); return [id, { id, name, muscles, step: step || 2.5, unit }]; })));
   // Les exercices créés par un partenaire entrent dans mon carnet, sinon mes séries n'auraient pas de nom.
   const learn = (d, items) => {
     for (const id of new Set(items.flatMap((i) => [i.planned, i.exId, ...i.alts]))) {

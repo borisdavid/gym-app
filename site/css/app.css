@@ -78,6 +78,8 @@ label>input,label>textarea,label>select{margin-top:4px}
 .entry{background:var(--panel);border-radius:12px;padding:16px;margin:12px 0}
 .entry label{margin-top:12px}
 .entry .pri{margin-top:16px}
+.unit{display:block;width:auto;margin-top:6px;min-height:40px;padding:0 4px 0 0;border:0;background:none;color:var(--soft);font-size:14px;font-weight:500}
+.unit option{background:var(--field);color:var(--ink)}
 .step{display:grid;grid-template-columns:72px minmax(0,1fr) 72px;gap:8px;margin-top:4px}
 .step input{font:700 40px/1 "Barlow Condensed",sans-serif;text-align:center;height:64px;padding:4px}
 .step button{font-size:30px;padding:0}

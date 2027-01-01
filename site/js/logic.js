@@ -16,10 +16,19 @@
   const fmt = (n) => (n == null ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
   const fmtRest = (s) => (s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) : ''));
   const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  const load = (s) => (s.w ? fmt(s.w) + ' kg × ' : 'Poids du corps × ') + s.r;
+  /* Ce qu'on compte à la place des reps : unit sur l'exercice, u sur chaque série faite (absents : des reps).
+     Le nombre reste dans r, repMin et repMax ; range est la fourchette de départ, inc le pas des boutons. */
+  const UNITS = {
+    '': { name: 'Répétitions', word: 'Reps', short: 'reps', aimed: 'Reps visées', inc: 1 },
+    m: { name: 'Mètres', word: 'Mètres', short: 'm', aimed: 'Mètres visés', inc: 5, range: { repMin: 20, repMax: 40 } },
+    s: { name: 'Secondes', word: 'Secondes', short: 's', aimed: 'Secondes visées', inc: 5, range: { repMin: 30, repMax: 60 } },
+  };
+  const unitOf = (i) => (Object.keys(UNITS).includes(i.unit) ? i.unit : '');
+  const count = (n, unit) => fmt(n) + ' ' + UNITS[unit].short;
+  const load = (s, u) => (s.w ? fmt(s.w) + ' kg × ' : 'Poids du corps × ') + (u ? count(s.r, u) : fmt(s.r));
   // « 60 kg × 12 (6+3+3) » ou « 60 kg × 10, puis 47,5 kg × 8 »
-  const fmtSet = (s) => load(s) + (s.parts && s.parts.length > 1 ? ' (' + s.parts.join('+') + ')' : '') +
-    (s.drops || []).map((d) => ', puis ' + load(d)).join('');
+  const fmtSet = (s) => load(s, unitOf({ unit: s.u })) + (s.parts && s.parts.length > 1 ? ' (' + s.parts.map(fmt).join('+') + ')' : '') +
+    (s.drops || []).map((d) => ', puis ' + load(d, unitOf({ unit: s.u }))).join('');
 
   const done = (sessions) => Object.values(sessions).filter((s) => s.status === 'done')
     .sort((a, b) => b.startedAt - a.startedAt);
@@ -67,14 +76,33 @@
     delete i.back; delete i.pause;
     Object.assign(i, JSON.parse(JSON.stringify(TYPES[type].set)), { type });
     if (!canDrop(i)) delete i.drop;
+    if (unitOf(i)) ranges(i);
+  };
+  // Une fourchette de reps n'a pas de sens en mètres : changer d'unité repart de valeurs sensées.
+  const ranges = (i) => {
+    const T = TYPES[typeOf(i)].set, own = UNITS[unitOf(i)].range, set = (o, d) => { o.repMin = d.repMin; o.repMax = d.repMax; };
+    set(i, own || T); if (i.back) set(i.back, own || T.back);
+  };
+  const setUnit = (i, unit) => {
+    if (unitOf(i) === unitOf({ unit })) return;
+    if (unit) i.unit = unit; else delete i.unit;
+    ranges(i);
+  };
+  // Remplace l'exercice pendant la séance. S'il se compte autrement, la fourchette change ; revenir à l'exercice prévu la rend.
+  const swapTo = (i, exId, unit) => {
+    const plan = i.orig || JSON.parse(JSON.stringify({ unit: unitOf(i), repMin: i.repMin, repMax: i.repMax, back: i.back }));
+    i.exId = exId;
+    if (exId === i.planned && i.orig) { Object.assign(i, plan); if (!i.unit) delete i.unit; delete i.orig; }
+    else if (unitOf(i) !== unitOf({ unit })) { if (!i.orig) i.orig = plan; setUnit(i, unit); }
   };
   const span = (g) => (g.repMin === g.repMax ? String(g.repMin) : g.repMin + ' à ' + g.repMax);
+  const reps = (g, unit) => span(g) + ' ' + UNITS[unit].short;
   const summary = (i) => {
-    const t = typeOf(i), d = canDrop(i) && i.drop ? ` + ${i.drop.n} drop${i.drop.n > 1 ? 's' : ''}` : '';
-    if (t === 'top') return `Top set ${span(i)}, puis ${i.sets - 1} × ${span(i.back)}${d}`;
-    if (t === 'restpause') return `Rest-pause ${i.sets} × ${span(i)} reps`;
-    if (t === 'myo') return `Myo match ${i.sets} × ${span(i)} reps`;
-    return `${i.sets} × ${span(i)} reps${d}`;
+    const u = unitOf(i), t = typeOf(i), d = canDrop(i) && i.drop ? ` + ${i.drop.n} drop${i.drop.n > 1 ? 's' : ''}` : '';
+    if (t === 'top') return `Top set ${u ? reps(i, u) : span(i)}, puis ${i.sets - 1} × ${u ? reps(i.back, u) : span(i.back)}${d}`;
+    if (t === 'restpause') return `Rest-pause ${i.sets} × ${reps(i, u)}`;
+    if (t === 'myo') return `Myo match ${i.sets} × ${reps(i, u)}`;
+    return `${i.sets} × ${reps(i, u)}${d}`;
   };
 
   // Rôle de la série n (à partir de 0).
@@ -82,7 +110,7 @@
   const goal = (i, n) => {
     const k = role(i, n);
     if (k === 'back') return { repMin: i.back.repMin, repMax: i.back.repMax };
-    if (k === 'match') return { repMin: i.sets[0].r, repMax: i.sets[0].r };
+    if (k === 'match' && (i.sets[0].u || '') === unitOf(i)) return { repMin: i.sets[0].r, repMax: i.sets[0].r };
     return { repMin: i.repMin, repMax: i.repMax };
   };
   const dropsFor = (i, n) => (i.drop && ['', 'back'].includes(role(i, n)) && (i.drop.each || n === i.target - 1) ? i.drop.n : 0);
@@ -96,11 +124,12 @@
       o.drops.push({ w, r });
       if (o.drops.length >= dropsFor(i, i.sets.length - 1)) delete o.open;
     } else if (o) {
-      o.parts.push(r); o.r += r;
+      o.parts.push(r); o.r = Math.round((o.r + r) * 100) / 100;
       if (o.r >= goal(i, i.sets.length - 1).repMax) delete o.open;
     } else {
       const n = i.sets.length, k = role(i, n), g = goal(i, n), s = { x: i.exId, w, r, at: now };
       if (k) s.k = k;
+      if (unitOf(i)) s.u = unitOf(i);
       if (k === 'rp' || k === 'match') { s.parts = [r]; if (r < g.repMax) s.open = 'pause'; }
       else if (dropsFor(i, n)) { s.drops = []; s.open = 'drop'; }
       i.sets.push(s);
@@ -113,18 +142,19 @@
   // on part de la série précédente du jour, ou du bas de la fourchette.
   const prefill = (item, last, step = 2.5) => {
     const lower = (w, pct) => (w ? Math.round((w * (1 - pct / 100)) / step) * step : w);
-    const o = openSet(item), today = item.sets.filter((s) => s.x === item.exId);
+    const u = unitOf(item), alike = (s) => s && (s.u || '') === u;
+    const o = openSet(item), today = item.sets.filter((s) => s.x === item.exId && alike(s));
     const n = today.length, at = item.sets.length;
     if (o) {
-      const old = (last && last.sets[n - 1]) || {};
+      const old = (last && alike(last.sets[n - 1]) && last.sets[n - 1]) || {};
       if (o.open === 'drop') {
         const k = o.drops.length, prev = k ? o.drops[k - 1] : o, was = (old.drops || [])[k];
         return { w: was ? was.w : lower(prev.w, item.drop.pct), r: was ? was.r : Math.max(1, Math.round(prev.r * 0.6)) };
       }
-      const left = goal(item, at - 1).repMax - o.r, was = (old.parts || [])[o.parts.length];
-      return { w: o.w, r: Math.max(1, Math.min(left, was || Math.ceil(o.parts[o.parts.length - 1] / 2))) };
+      const left = Math.round((goal(item, at - 1).repMax - o.r) * 100) / 100, was = (old.parts || [])[o.parts.length];
+      return { w: o.w, r: Math.max(Math.min(1, left), Math.min(left, was || Math.ceil(o.parts[o.parts.length - 1] / 2))) };
     }
-    const k = role(item, at), g = goal(item, at), same = (s) => s && (s.k || '') === k;
+    const k = role(item, at), g = goal(item, at), same = (s) => alike(s) && (s.k || '') === k;
     const prev = today[n - 1], ref = last && same(last.sets[n]) ? last.sets[n] : null;
     let w = prev ? prev.w : ref ? ref.w : n === 0 && last ? last.sets[0].w : null;
     if (prev && prev.k === 'top' && k === 'back') w = lower(prev.w, item.back.pct);
@@ -134,7 +164,10 @@
     return { w, r: ref ? (ref.parts ? ref.parts[0] : ref.r) : prev && prev.k === (k || undefined) ? prev.r : g.repMin };
   };
 
-  const newItem = (exId) => ({ id: uid(), exId, type: 'straight', ...TYPES.straight.set, note: '', alts: [] });
+  const newItem = (exId, unit) => {
+    const i = { id: uid(), exId, type: 'straight', ...TYPES.straight.set, note: '', alts: [] };
+    setUnit(i, unit); return i;
+  };
   const newProgram = (name, order) => ({
     id: uid(), name, note: '', order, days: [{ id: uid(), name: 'Séance A', items: [] }],
   });
@@ -186,7 +219,7 @@
   const toSessionItem = (it) => ({
     id: uid(), planned: it.exId, exId: it.exId, target: it.sets, repMin: it.repMin, repMax: it.repMax,
     rest: it.rest, note: it.note, alts: [...it.alts], sets: [],
-    ...JSON.parse(JSON.stringify({ type: typeOf(it), back: it.back, pause: it.pause, drop: it.drop, duo: it.duo })),
+    ...JSON.parse(JSON.stringify({ type: typeOf(it), unit: it.unit, back: it.back, pause: it.pause, drop: it.drop, duo: it.duo })),
   });
   const newSession = (program, day, now) => ({
     id: uid(), status: 'active', startedAt: now, endedAt: null, note: '',
@@ -217,7 +250,7 @@
 
   const stats = (s) => {
     const sets = s.items.flatMap((i) => i.sets);
-    return { sets: sets.length, volume: sets.reduce((v, t) => v + [t, ...(t.drops || [])].reduce((a, d) => a + d.w * d.r, 0), 0),
+    return { sets: sets.length, volume: sets.filter((t) => !t.u).reduce((v, t) => v + [t, ...(t.drops || [])].reduce((a, d) => a + d.w * d.r, 0), 0),
       minutes: Math.max(1, Math.round(((s.endedAt || s.startedAt) - s.startedAt) / 60000)) };
   };
 
@@ -250,21 +283,23 @@
 
   // Le commentaire reste personnel : c'est souvent un réglage de machine.
   const toPlan = (i, n) => JSON.parse(JSON.stringify({ id: i.id, n, at: i.at || 0, planned: i.planned, exId: i.exId, target: i.target,
-    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, back: i.back, pause: i.pause, drop: i.drop, duo: i.duo }));
+    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, unit: i.unit, back: i.back, pause: i.pause, drop: i.drop, duo: i.duo }));
   // Ce qui vient d'un autre compte est relu champ par champ ; null si inutilisable.
   const fromPlan = (p) => {
     if (!p || !okId(p.id) || !okId(p.exId) || !okId(p.planned)) return null;
-    const type = typeOf(p), T = TYPES[type].set, k = (o, f, d) => Math.round(num((o || {})[f], 1, 100, d));
+    const type = typeOf(p), unit = unitOf(p), T = TYPES[type].set, k = (o, f, d) => Math.round(num((o || {})[f], 1, unit ? 9999 : 100, d));
     const i = { id: p.id, planned: p.planned, exId: p.exId, target: Math.round(num(p.target, 1, 20, 3)), repMin: k(p, 'repMin', 8), repMax: k(p, 'repMax', 12),
       rest: num(p.rest, 0, 900, 120), note: '', alts: (Array.isArray(p.alts) ? p.alts : []).filter(okId), sets: [], type, at: num(p.at, 0, Infinity, 0) };
     if (T.back) i.back = { repMin: k(p.back, 'repMin', 8), repMax: k(p.back, 'repMax', 12), pct: num((p.back || {}).pct, 5, 60, 15) };
     if (T.pause) i.pause = num(p.pause, 5, 120, T.pause);
     if (canDrop(i) && p.drop) i.drop = { n: Math.round(num(p.drop.n, 1, 5, 1)), pct: num(p.drop.pct, 5, 60, 20), each: !!p.drop.each };
     if (okId(p.duo)) i.duo = p.duo;
+    if (unit) i.unit = unit;
     return i;
   };
   const fromExo = (e) => (e && okId(e.id) && typeof e.name === 'string' && e.name.trim() ? { id: e.id, name: e.name.slice(0, 80),
-    muscles: (Array.isArray(e.muscles) ? e.muscles : []).filter((m) => typeof m === 'string').slice(0, 12), step: num(e.step, 0.5, 10, 2.5) } : null);
+    muscles: (Array.isArray(e.muscles) ? e.muscles : []).filter((m) => typeof m === 'string').slice(0, 12), step: num(e.step, 0.5, 10, 2.5),
+    ...(unitOf(e) && { unit: e.unit }) } : null);
   const planItems = (plan) => Object.values(plan || {}).filter((p) => p && !p.off).sort((a, b) => a.n - b.n).map(fromPlan).filter(Boolean);
 
   // Date un changement de la liste commune, toujours après le précédent.
@@ -291,9 +326,14 @@
         if (p.off) {
           if (i.sets.length) continue;
           s.items.splice(s.items.indexOf(i), 1); gone[p.id] = p.at; news.push({ off: i.exId });
-        } else if (p.exId !== i.exId) {
+        } else if (p.exId !== i.exId || (clean.unit !== i.unit && !i.sets.length)) {
           if (openSet(i) || isFull(i)) continue;
-          news.push({ from: i.exId, to: p.exId }); i.exId = p.exId; i.at = p.at;
+          news.push(p.exId !== i.exId ? { from: i.exId, to: p.exId } : { unit: i.exId, to: unitOf(clean) });
+          i.exId = p.exId; i.at = p.at;
+          if (clean.unit !== i.unit) {
+            setUnit(i, clean.unit); Object.assign(i, { repMin: clean.repMin, repMax: clean.repMax });
+            if (i.back && clean.back) i.back = clean.back;
+          }
         }
       } else if (!p.off && p.at >= 0 && !(gone[p.id] >= p.at)) { s.items.push(clean); delete gone[p.id]; news.push({ on: p.exId }); }
     }
@@ -316,7 +356,7 @@
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);
