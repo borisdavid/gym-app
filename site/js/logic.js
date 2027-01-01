@@ -51,14 +51,55 @@
     .filter((h) => h.groups.length)
     .map((h) => ({ ...h, sets: h.groups.flat() }));
 
+  /* Lieu (place, sur la séance) et machine (m, sur chaque série), facultatifs, notés par leur nom. Deux poulies
+     n'affichent pas le même poids pour la même charge : chacune garde ses valeurs. Un lieu absent convient à tous. */
+  const alike = (a, b) => norm(a || '') === norm(b || '');
+  const near = (a, b) => !a || !b || alike(a, b);
+  // Noms sans doublon, dans l'ordre reçu ; readName reprend l'écriture déjà connue.
+  const names = (list) => list.filter((n, k) => n && list.findIndex((x) => alike(x, n)) === k);
+  const readName = (v, known) => { const n = String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 40); return known.find((k) => alike(k, n)) || n; };
+  const placesIn = (sessions) => names(Object.values(sessions).sort((a, b) => b.startedAt - a.startedAt).map((s) => s.place));
+  // Machines de ce lieu, celles déjà utilisées pour cet exercice d'abord.
+  const machinesIn = (sessions, now, exId) => {
+    const near1 = [now, ...done(sessions)].filter((s) => near(s.place, now.place)), sets = near1.flatMap((s) => s.items.flatMap((i) => i.sets));
+    const mine = names([...now.items.map((i) => (i.machines || {})[exId]), ...sets.filter((t) => t.x === exId).map((t) => t.m)]);
+    const all = names([...mine, ...now.items.flatMap((i) => Object.values(i.machines || {})), ...sets.map((t) => t.m)]);
+    return { mine, others: all.slice(mine.length) };
+  };
+  // Machine de l'exercice en cours : celle choisie aujourd'hui (machines, par exercice), sinon celle de la dernière fois dans ce lieu.
+  const machineOf = (sessions, now, item) => {
+    const x = item.exId, chosen = [item, ...((now && now.items) || [])].find((i) => i.machines && x in i.machines);
+    if (chosen) return chosen.machines[x];
+    const h = history(sessions, x, now).find((h) => near(h.s.place, now && now.place));
+    return (h && h.sets[h.sets.length - 1].m) || '';
+  };
+  // Nommer la machine vaut aussi pour les séries du jour restées sans nom ; en changer ne vaut que pour la suite.
+  const setMachine = (i, name, was) => {
+    i.machines = { ...i.machines, [i.exId]: name };
+    if (name && !was) for (const t of i.sets) if (t.x === i.exId && !t.m) t.m = name;
+  };
+  // Changer de lieu oublie les machines choisies pour les exercices pas encore commencés.
+  const setPlace = (s, name) => {
+    if (name) s.place = name; else delete s.place;
+    for (const i of s.items) if (!i.sets.length) delete i.machines;
+  };
+
   // Référence du jour : la dernière fois dans cette même séance du programme, sinon dans ce
   // programme, sinon n'importe où. Un exercice présent deux fois se compare à la même place.
+  // Une machine qui a son propre historique ne se compare qu'à elle-même. from : la référence vient d'un
+  // autre lieu, sans machine précisée. unnamed : elle date d'avant qu'on nomme la machine.
   const lastPerf = (sessions, exId, now, item) => {
-    const all = history(sessions, exId, now), same = (h) => now && now.programId && h.s.programId === now.programId;
+    const every = history(sessions, exId, now), m = item ? machineOf(sessions, now, item) : '';
+    const only = (name) => every.filter((h) => !name || near(h.s.place, now.place))
+      .map((h) => { const groups = h.groups.map((g) => g.filter((t) => alike(t.m, name))).filter((g) => g.length); return { ...h, groups, sets: groups.flat() }; })
+      .filter((h) => h.groups.length);
+    let all = item ? only(m) : every, unnamed = false;
+    if (m && !all.length && !every.some((h) => h.sets.some((t) => t.m))) { all = only('').filter((h) => near(h.s.place, now.place)); unnamed = true; }
+    const same = (h) => now && now.programId && h.s.programId === now.programId;
     const h = all.find((x) => same(x) && x.s.dayId === now.dayId) || all.find(same) || all[0];
     if (!h) return null;
-    const twins = item ? now.items.filter((i) => i.exId === exId) : [];
-    return { at: h.at, sets: twins.length > 1 && twins.length === h.groups.length ? h.groups[twins.findIndex((i) => i.id === item.id)] : h.sets };
+    const twins = item ? now.items.filter((i) => i.exId === exId && alike(machineOf(sessions, now, i), m)) : [];
+    return { at: h.at, ...(unnamed && { unnamed }), ...(item && !m && !near(h.s.place, now.place) && { from: h.s.place }), sets: twins.length > 1 && twins.length === h.groups.length ? h.groups[twins.findIndex((i) => i.id === item.id)] : h.sets };
   };
 
   /* Types de séries. Un exercice sans type est classique.
@@ -140,7 +181,7 @@
   const isFull = (i) => i.sets.length >= i.target && !openSet(i);
 
   // Enregistre ce qui vient d'être fait et dit la suite : 'pause', 'drop' ou 'rest'.
-  const record = (i, { w, r }, now) => {
+  const record = (i, { w, r, m }, now) => {
     const o = openSet(i);
     if (o && o.open === 'drop') {
       o.drops.push({ w, r });
@@ -150,6 +191,7 @@
       if (o.k === 'mini' ? r < i.mini : o.r >= goal(i, i.sets.length - 1).repMax) delete o.open;
     } else {
       const n = i.sets.length, k = role(i, n), g = goal(i, n), s = { x: i.exId, w, r, at: now };
+      if (m) s.m = m;
       if (k) s.k = k;
       if (unitOf(i)) s.u = unitOf(i);
       if (k === 'mini') { s.parts = [r]; s.open = 'pause'; }
@@ -170,13 +212,13 @@
 
   // Valeurs proposées : poids et reps de la même série la dernière fois. Sans référence,
   // on part de la série précédente du jour, ou du bas de la fourchette.
-  const prefill = (item, last, step = 2.5) => {
+  const prefill = (item, last, step = 2.5, machine = '') => {
     const lower = (w, pct) => (w ? Math.round((w * (1 - pct / 100)) / step) * step : w);
-    const u = unitOf(item), alike = (s) => s && (s.u || '') === u;
-    const o = openSet(item), today = item.sets.filter((s) => s.x === item.exId && alike(s));
+    const u = unitOf(item), counted = (s) => s && (s.u || '') === u;
+    const o = openSet(item), today = item.sets.filter((s) => s.x === item.exId && alike(s.m, machine) && counted(s));
     const n = today.length, at = item.sets.length;
     if (o) {
-      const old = (last && alike(last.sets[n - 1]) && last.sets[n - 1]) || {};
+      const old = (last && counted(last.sets[n - 1]) && last.sets[n - 1]) || {};
       if (o.open === 'drop') {
         const k = o.drops.length, prev = k ? o.drops[k - 1] : o, was = (old.drops || [])[k];
         return { w: was ? was.w : lower(prev.w, item.drop.pct), r: was ? was.r : Math.max(1, Math.round(prev.r * 0.6)) };
@@ -185,7 +227,7 @@
       const left = Math.round((goal(item, at - 1).repMax - o.r) * 100) / 100, was = (old.parts || [])[o.parts.length];
       return { w: o.w, r: Math.max(Math.min(1, left), Math.min(left, was || Math.ceil(o.parts[o.parts.length - 1] / 2))) };
     }
-    const k = role(item, at), g = goal(item, at), same = (s) => alike(s) && (s.k || '') === k;
+    const k = role(item, at), g = goal(item, at), same = (s) => counted(s) && (s.k || '') === k;
     const prev = today[n - 1], ref = last && same(last.sets[n]) ? last.sets[n] : null;
     let w = prev ? prev.w : ref ? ref.w : n === 0 && last ? last.sets[0].w : null;
     if (prev && prev.k === 'top' && item.back) w = lower(prev.w, item.back.pct);
@@ -423,9 +465,9 @@
     for (const [id, at] of Object.entries(gone)) { const p = plan[id]; if (p && !p.off && at > p.at) push[id] = { ...p, off: true, at }; }
     return { session: news.length ? s : null, push, news };
   };
-  // Ce que les autres voient de moi, et rien de plus.
+  // Ce que les autres voient de moi, et rien de plus : ni le lieu, ni les machines.
   const toMate = (s, name) => ({ name, at: s.updatedAt || 0,
-    sets: JSON.parse(JSON.stringify(Object.fromEntries(s.items.filter((i) => i.sets.length).map((i) => [i.id, i.sets])))) });
+    sets: JSON.parse(JSON.stringify(Object.fromEntries(s.items.filter((i) => i.sets.length).map((i) => [i.id, i.sets.map(({ m, ...t }) => t)])))) });
   // Où en est un partenaire : son exercice, ses séries faites, sa dernière série. here : celui que je regarde.
   const mateAt = (m, plan, here) => {
     const items = planItems(plan).map((i) => ({ ...i, sets: ((m.sets || {})[i.id] || []).filter((t) => t && Number.isFinite(t.r)) }));
@@ -438,7 +480,7 @@
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);
