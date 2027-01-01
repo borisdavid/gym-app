@@ -119,15 +119,18 @@
     const calm = !full && editing < 0 && !L.openSet(it), fresh = full || (editing < 0 && !it.sets.length && !(mate && mate.sets.length));
     // Entre deux exercices, un geste suffit pour revenir à celui qu'on a reporté.
     const back = (fresh ? L.postponed(s.items, it) : []).filter((i) => !(full && i === next));
+    // Tant qu'on cherche la machine, ce choix passe avant la saisie.
+    const seeking = ui.rest && ui.rest.find && ui.rest.s === s.id, busy = calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : '';
     return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
       ${back.map((i) => `<div class="row back"><span class="grow">Reporté : <b>${esc(exo(i.exId).name)}</b></span><button data-act="open" data-i="${i.id}">Y revenir</button></div>`).join('')}
       ${mate ? `<div class="duo two"><p class="duo-tag">Bi-set</p>${s.items.filter((i) => i === it || i === mate).map((i) => exoButton(i, it)).join('')}</div>` : ''}<h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
+      ${seeking ? busy : ''}
       ${it.sets.length ? `<div class="tags done" aria-label="Séries faites, touche pour corriger">${it.sets.map((t, k) =>
         `<button data-act="set-edit" data-k="${k}" aria-pressed="${k === editing}" aria-label="Corriger la série ${k + 1}, ${esc(L.fmtSet(t))}">${t.x !== it.exId ? esc(exo(t.x).name) + ' : ' : ''}${esc(L.fmtSet(t))}</button>`).join('')}</div>` : ''}
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
-      ${calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : ''}
+      ${seeking ? '' : busy}
       <div class="row">${last ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
         ${calm && !it.sets.length ? '<button class="txt" data-act="live-del">Retirer</button>' : ''}</div></section>`;
   };
@@ -783,7 +786,7 @@
         if (r.find && r.left > now) return count(c, 'rest', i, (r.left - now) / 1000, r.left);
         ui.rest = null; L.startSet(c, i, now);
       }, true);
-      saveUi(); tick();
+      saveUi(); if (r.find) render(); tick();
     },
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });

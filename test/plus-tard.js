@@ -23,11 +23,12 @@ const OUT = process.argv[2];
 
   // Reporté avant la première série, annulé, puis reporté pour de bon
   await has('h1', /Presse/); await shot('p1-machine-prise');
+  const under = await p.evaluate(() => document.querySelector('[data-act=later]').getBoundingClientRect().bottom < document.querySelector('#rest').getBoundingClientRect().top); assert.ok(under, 'bouton visible sans défiler');
   await act('later'); await has('h1', /Hack/); await has('#toast', /Presse à cuisses : reporté/);
   await has('#rest', /Trouve ta machine : Hack/); await act('undo'); await has('h1', /Presse/); await none('.back'); await has('#rest', /Trouve ta machine : Presse/);
   // Échauffement commencé : il s'arrête avec le report, et n'est pas compté comme un repos dû
-  await act('rest-stop'); await has('#rest', /Échauffement/); await act('later'); await act('rest-stop'); await has('#rest', /Échauffement : Hack/);
-  await has('.back', /Reporté : Presse à cuisses/); await shot('p2-reporte');
+  await act('rest-stop'); await has('#rest', /Échauffement/); await act('later'); await shot('p2-reporte'); await act('rest-stop'); await has('#rest', /Échauffement : Hack/);
+  await has('.back', /Reporté : Presse à cuisses/);
   await act('exos'); await has('dialog .late', /Reporté/); await shot('p3-liste'); await act('close');
 
   // Reporté après une série : elle reste, le repos continue
