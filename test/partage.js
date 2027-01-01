@@ -27,6 +27,7 @@ const OUT = process.argv[2];
   await a.fill('[data-f="i.sets"]', '4'); await a.fill('[data-f="i.note"]', 'Cran 4');
   await act(a, 'item-add'); await choose(a, 'presse a cuisses'); await act(a, 'alt-add'); await choose(a, 'hack');
   await a.selectOption('[data-f="i.duo"]', { label: 'Avec Machine maison' });
+  await act(a, 'item-add'); await a.fill('#q', 'Traineau maison'); await act(a, 'create'); await a.selectOption('[data-f="i.unit"]', 'm'); await a.fill('[data-f="i.repMax"]', '150');
   await shot(a, 'p1-programme'); await act(a, 'share'); await a.waitForSelector('dialog .code');
   const code = (await a.textContent('dialog .code')).trim(); assert.match(code, /^[A-Z2-9]{6}$/); await shot(a, 'p2-code');
   await a.evaluate(() => { navigator.share = undefined; }); await act(a, 'share-send');
@@ -43,6 +44,7 @@ const OUT = process.argv[2];
   const bare = (p) => p.days.map((d) => d.items.map(({ id, duo, ...i }) => ({ ...i, duo: !!duo })));
   assert.deepEqual(bare(pb), bare(pa)); assert.notEqual(pa.id, pb.id); assert.ok(pa.share === code && !pb.share);
   assert.ok((await stored(ub, 'exercises')).some((e) => e.name === 'Machine maison'));
+  assert.equal((await stored(ub, 'exercises')).find((e) => e.name === 'Traineau maison').unit, 'm'); assert.equal(pb.days[0].items[2].repMax, 150);
 
   // A change son programme et touche à nouveau Partager : même code, nouvelle version ; B garde la sienne
   await a.fill('#p-name', 'Version 2'); await act(a, 'share'); await see(a, 'dialog .code', code); await act(a, 'close');

@@ -311,3 +311,95 @@ test('partage : ce qui vient d’un autre compte est nettoyé', () => {
   const i = g.days[0].items[0];
   assert.deepEqual([i.sets, i.repMin, i.repMax, i.type, i.note, i.duo], [20, 20, 20, 'straight', '', undefined]);
 });
+
+test('unités : mètres ou secondes à la place des reps', () => {
+  const i = L.newItem('p', 'm');
+  assert.equal(L.summary(i), '3 × 20 à 40 m');
+  L.setType(i, 'top'); assert.equal(L.summary(i), 'Top set 20 à 40 m, puis 2 × 20 à 40 m', 'le type garde l’unité');
+  L.setUnit(i, ''); assert.equal(L.summary(i), 'Top set 5 à 8, puis 2 × 8 à 12'); assert.ok(!('unit' in i));
+  const w = L.toSessionItem(L.newItem('p', 'm'));
+  L.record(w, { w: 32, r: 42.5 }, 1);
+  assert.equal(L.fmtSet(w.sets[0]), '32 kg × 42,5 m');
+  assert.equal(L.stats({ items: [w], startedAt: 0 }).volume, 0, 'des mètres ne font pas de kilos soulevés');
+  const reps = L.toSessionItem(L.newItem('p'));
+  assert.deepEqual(L.prefill(reps, { sets: w.sets }), { w: 32, r: 8 }, 'des mètres ne sont pas proposés comme des reps');
+  assert.equal(L.fromPlan({ ...L.toPlan(w, 0), unit: 'constructor' }).unit, undefined);
+});
+
+test('unités : un remplaçant compté autrement change la fourchette, le retour la rend', () => {
+  const i = L.toSessionItem({ ...L.newItem('p', 'm'), repMin: 50, repMax: 60 });
+  L.swapTo(i, 'q', undefined); assert.deepEqual([i.unit, i.repMin, i.repMax], [undefined, 8, 12]);
+  L.swapTo(i, 'p', undefined); assert.deepEqual([i.unit, i.repMin, i.repMax, i.orig], ['m', 50, 60, undefined]);
+});
+
+test('unités en équipe : le choix suit chez les autres, sauf séries déjà faites', () => {
+  const i = { ...L.toSessionItem(L.newItem('p')), id: 'a', at: 1 };
+  const plan = { a: L.toPlan({ ...i, unit: 'm', repMin: 20, repMax: 50, at: 5 }, 0) };
+  const mine = (sets) => ({ items: [{ ...i, sets }], team: { code: 'X' } });
+  const m = L.teamMerge(mine([]), plan);
+  assert.deepEqual([m.session.items[0].unit, m.session.items[0].repMax, m.news], ['m', 50, [{ unit: 'p', to: 'm' }]]);
+  assert.equal(L.teamMerge(mine([set('p', 10, 8)]), plan).session, null);
+});
+
+test('reps décimales : total et affichage sans erreur d’arrondi', () => {
+  const i = live('restpause', { sets: 1, repMin: 1, repMax: 1 });
+  L.record(i, { w: 50.25, r: 0.1 }, 1); L.record(i, { w: 50.25, r: 0.2 }, 2);
+  assert.equal(L.fmtSet(i.sets[0]), '50,25 kg × 0,3 (0,1+0,2)');
+  assert.deepEqual(L.prefill(i, null), { w: 50.25, r: 0.7 });
+});
+
+/* myo-reps et AMRAP */
+test('myo-reps : des mini-séries jusqu’à en rater une, ou arrêt choisi', () => {
+  const i = live('myoreps', { sets: 2 }), did = (r) => L.record(i, { w: 40, r }, 1);
+  assert.equal(did(25), 'pause', 'même au-delà de la fourchette'); assert.deepEqual(L.prefill(i, null), { w: 40, r: 8 });
+  assert.equal(did(8), 'pause'); assert.equal(did(9), 'pause'); assert.equal(did(5), 'rest');
+  assert.equal(L.fmtSet(i.sets[0]), '40 kg × 25, puis 8+9+5'); assert.equal(i.sets[0].r, 47);
+  assert.deepEqual(L.prefill(i, null), { w: 40, r: 25 }, 'la suivante repart de la série longue');
+  did(15); L.closeSet(i); assert.equal(L.fmtSet(i.sets[1]), '40 kg × 15'); assert.ok(L.isFull(i));
+});
+test('myo-reps après le top set : plus léger, puis les valeurs de la dernière fois', () => {
+  const i = live('topmyo', { mini: 6 });
+  assert.equal(L.record(i, { w: 100, r: 6 }, 1), 'rest'); assert.deepEqual(L.prefill(i, null), { w: 75, r: 12 });
+  assert.equal(L.prefill(i, { sets: [{ x: 'p', w: 100, r: 6, k: 'top' }, { x: 'p', w: 85, r: 9, k: 'back' }] }).w, 75, 'un back-off ne sert pas de référence');
+  L.record(i, { w: 70, r: 14 }, 2); assert.equal(L.record(i, { w: 70, r: 6 }, 3), 'pause'); assert.equal(L.record(i, { w: 70, r: 4 }, 4), 'rest');
+  assert.ok(L.isFull(i));
+  const j = live('topmyo'); L.record(j, { w: 100, r: 6 }, 1); assert.deepEqual(L.prefill(j, { sets: i.sets }), { w: 70, r: 14 });
+});
+test('myo-reps : corriger une mini-série termine ou rouvre la série', () => {
+  const i = live('myoreps'); for (const r of [15, 8, 8]) L.record(i, { w: 40, r }, 1);
+  L.fixMini(i, 0, 42.5, [15, 8, 6]); assert.ok(L.isFull(i)); assert.deepEqual([i.sets[0].w, i.sets[0].r], [42.5, 29]);
+  L.fixMini(i, 0, 42.5, [15, 8, 8]); assert.ok(L.openSet(i));
+  L.closeSet(i); L.fixMini(i, 0, 40, [16, 8, 8]); assert.ok(L.isFull(i), 'un arrêt choisi reste un arrêt');
+});
+test('AMRAP remplace la fourchette, sauf en rest-pause', () => {
+  const i = L.newItem('p'); i.amrap = true; assert.equal(L.summary(i), '3 × AMRAP');
+  const s = L.toSessionItem(i); assert.equal(L.goal(s, 0).amrap, true); assert.equal(L.record(s, { w: 0, r: 31 }, 1), 'rest');
+  L.setType(i, 'top'); assert.ok(!i.amrap); i.back.amrap = true; assert.equal(L.summary(i), 'Top set 5 à 8, puis 2 × AMRAP');
+  const t = L.toSessionItem(i); assert.deepEqual([L.goal(t, 0).amrap, L.goal(t, 1).amrap], [undefined, true]);
+});
+test('myo-reps et AMRAP : transmis à l’équipe, relus champ par champ', () => {
+  const i = live('topmyo', { mini: 6, pause: 20, amrap: true }); i.back.amrap = true;
+  const { note, sets, at, ...got } = L.fromPlan(L.toPlan(i, 0)), { note: _, sets: __, ...want } = i; assert.deepEqual(got, want);
+  const bad = L.fromPlan({ ...L.toPlan(i, 0), mini: '<b>', back: null, amrap: 'x', type: 'restpause' }); assert.deepEqual([bad.mini, bad.amrap], [undefined, undefined]);
+  assert.equal(L.fromPlan({ ...L.toPlan(i, 0), mini: '<b>' }).mini, 8);
+});
+test('myo-reps et AMRAP : en secondes, avec des décimales', () => {
+  const i = L.newItem('p', 's'); L.setType(i, 'topmyo'); i.back.amrap = true;
+  assert.equal(L.summary(i), 'Top set 30 à 60 s, puis myo-reps AMRAP en secondes + séries de 10 s');
+  const s = L.toSessionItem(i); L.record(s, { w: 20, r: 40 }, 1);
+  L.record(s, { w: 10, r: 45.5 }, 2); assert.equal(L.record(s, { w: 10, r: 10.1 }, 3), 'pause'); assert.equal(L.record(s, { w: 10, r: 9.5 }, 4), 'rest');
+  assert.equal(L.fmtSet(s.sets[1]), '10 kg × 45,5 s, puis 10,1+9,5 s'); assert.equal(s.sets[1].u, 's');
+  L.fixMini(s, 1, 10, [45.5, 10.1, 9.6]); assert.equal(s.sets[1].r, 65.2);
+  L.setUnit(i, ''); assert.deepEqual([i.mini, i.back.repMin, i.repMin], [8, 12, 5]);
+  const t = L.toSessionItem(i); L.swapTo(t, 'q', 'm'); assert.equal(t.mini, 10); L.swapTo(t, 'p', ''); assert.equal(t.mini, 8);
+});
+
+test('partage : unités, myo-reps et AMRAP arrivent intacts', () => {
+  const p = L.newProgram('Tout', 1), d = p.days[0];
+  const t = L.newItem('c-a'), m = L.newItem('porte', 'm'); L.setType(t, 'topmyo'); t.back.amrap = true; t.mini = 6; m.repMax = 400;
+  d.items.push(t, m, { ...L.newItem('c-b'), amrap: true });
+  const sent = L.toShare(p, (id) => ({ id, name: id, muscles: [], step: 2.5, ...(id === 'porte' && { unit: 'm' }) }));
+  const bare = (q) => q.days[0].items.map(({ id, ...i }) => i);
+  assert.deepEqual(bare(L.fromShare(sent, 2)), bare(p)); assert.equal(L.fromExo(sent.exos.porte).unit, 'm');
+  sent.program.days[0].items[0].sets = 1; assert.equal(L.fromShare(sent, 2).days[0].items[0].sets, 2, 'la série de myo-reps reste');
+});
