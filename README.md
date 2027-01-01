@@ -34,6 +34,11 @@ proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 
+Étapes d'une séance : `log` note chaque passage (`find` machine, `warm` échauffement, `set` série, `rest` repos ou pause,
+`end` tout est fait), avec l'exercice (`i`, `x`) et le numéro de série (`n`). Une étape dure jusqu'à la suivante ; passé `until`,
+un échauffement ou un repos devient la série, sans geste. `times` en tire le bilan de l'historique. `warm` sur un exercice est
+son échauffement en secondes (2 min si absent, 0 pour aucun).
+
 Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la liste commune des exercices (`plan`, avec
 `exos` pour leurs noms) et les séries de chaque membre (`members`). Chacun garde sa propre séance dans son carnet, liée par
 `team.code`, et tout le document se recalcule depuis elle : une coupure de réseau ne perd rien. Ajouter, remplacer ou retirer
