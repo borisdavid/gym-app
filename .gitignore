@@ -2,3 +2,5 @@ node_modules/
 *-debug.log
 shots/
 *.p12
+site/version.txt
+tmp-web/

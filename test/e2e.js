@@ -182,22 +182,35 @@ const OUT = process.argv[2];
     window.calls = [];
     const log = (n) => (a) => { window.calls.push([n, a]); return Promise.resolve({}); };
     window.Capacitor = { isNativePlatform: () => true, Plugins: {
-      Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut'].map((n) => [n, log(n)])),
+      Companion: Object.fromEntries(['rest', 'stopRest', 'awake', 'askNotifications', 'save', 'signOut', 'ready'].map((n) => [n, log(n)])
+        .concat(['updateWeb', 'updateApk'].map((n) => [n, (a) => { log(n)(a); return new Promise((ok, no) => { window.installed = (e) => (e ? no(new Error(e)) : ok({})); }); }]))),
       App: { getInfo: async () => ({ build: '1' }), addListener: (e, f) => { window.back = f; }, minimizeApp: log('minimize') } } };
   });
-  let tag = 'android-1';
-  await apk.route(/api\.github\.com/, (r) => (tag ? r.fulfill({ json: { tag_name: tag }, headers: { 'access-control-allow-origin': '*' } }) : r.abort()));
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), cors = { 'access-control-allow-origin': '*' };
+  let tag = 'android-1', web = { apk: 1, web: A };
+  await apk.route(/version\.txt$/, (r) => r.fulfill({ body: A + '\n' }));
+  await apk.route(/gym-app\/appli\.json$/, (r) => r.fulfill({ json: web, headers: cors }));
+  await apk.route(/api\.github\.com/, (r) => (tag ? r.fulfill({ json: { tag_name: tag }, headers: cors }) : r.abort()));
   await login(apk, 'apk');
   await apk.reload(); await synced(apk);
-  // Mise à jour : à jour, puis une version sort pendant que l'appli reste ouverte
-  await act(apk, 'account'); await apk.waitForSelector('#maj >> text=Tu as la version 1, la plus récente.');
-  tag = null; await act(apk, 'update-check'); await apk.waitForSelector('#maj >> text=Recherche impossible');
-  tag = 'android-2'; await act(apk, 'update-check');
-  await apk.waitForSelector('#maj a:has-text("Installer la version 2")'); await shot(apk, '10-mise-a-jour');
-  assert.match(await apk.getAttribute('#maj a', 'href'), /latest\/download\/encore-une\.apk$/); await act(apk, 'close');
-  assert.equal(await apk.locator('#main a:has-text("Installer la version 2")').count(), 1, 'aussi sur l\'accueil'); await shot(apk, '10-accueil-maj');
+  // Mise à jour : à jour, puis de nouveaux écrans, puis un APK sortent pendant que l'appli reste ouverte
+  const maj = (t) => apk.waitForSelector('#maj >> text=' + t);
+  await act(apk, 'account'); await act(apk, 'update-check'); await maj('Tu as la version la plus récente.');
+  tag = null; await act(apk, 'update-check'); await maj('Recherche impossible');
+  tag = 'android-1'; web = { apk: 2, web: B }; await act(apk, 'update-check'); await maj('Tu as la version la plus récente.'); // écrans en avance sur l'APK
+  web = { apk: 1, web: B }; await act(apk, 'update-check'); await maj('Une nouvelle version est prête.'); await shot(apk, '10-mise-a-jour'); await act(apk, 'close');
+  await shot(apk, '10-accueil-maj');
+  const go = async (error) => {
+    await act(apk, 'update-go', ':visible'); await apk.waitForSelector('#main button:disabled:has-text("Téléchargement…")');
+    await apk.evaluate((e) => window.installed(e), error); await apk.waitForSelector('#main [data-act=update-go]:enabled');
+    return apk.evaluate(() => window.calls.pop());
+  };
+  assert.deepEqual(await go(), ['updateWeb', { url: `https://borisdavid.github.io/gym-app/appli-${B}.zip`, id: B }]);
+  await go('coupure'); await apk.waitForSelector('#toast >> text=La mise à jour a échoué');
   tag = 'android-3'; await apk.evaluate(() => { const t = Date.now(); window.realNow = Date.now; Date.now = () => t + 7e5; document.dispatchEvent(new Event('visibilitychange')); });
-  await apk.waitForSelector('#main a:has-text("Installer la version 3")'); await apk.evaluate(() => { Date.now = window.realNow; });
+  await act(apk, 'account'); await maj('Android te demandera de confirmer.'); await act(apk, 'close'); await apk.evaluate(() => { Date.now = window.realNow; });
+  const [quoi, { url }] = await go(); assert.equal(quoi, 'updateApk'); assert.match(url, /latest\/download\/encore-une\.apk$/);
+  assert.equal(await apk.evaluate(() => { const n = window.calls.length; window.calls = window.calls.filter((c) => c[0] !== 'ready'); return n - window.calls.length; }), 1, 'écrans confirmés au démarrage');
   await act(apk, 'prog-new'); await act(apk, 'prog-tpl');
   await shot(apk, '10-accueil-apk'); await act(apk, 'start'); await apk.fill('#w', '40'); await act(apk, 'validate');
   await apk.waitForTimeout(700);
@@ -212,8 +225,8 @@ const OUT = process.argv[2];
 
   // Site : une version mise en ligne pendant que la page est ouverte
   await act(tel, 'account'); await act(tel, 'update-check'); await tel.waitForSelector('#maj >> text=Tu as la version la plus récente.');
-  server.release = 'v2'; await act(tel, 'update-check'); await tel.waitForSelector('#maj [data-act=update-reload]');
-  await Promise.all([tel.waitForEvent('load'), act(tel, 'update-reload', ':visible')]); await synced(tel);
+  server.release = 'v2'; await act(tel, 'update-check'); await tel.waitForSelector('#maj [data-act=update-go]');
+  await Promise.all([tel.waitForEvent('load'), act(tel, 'update-go', ':visible')]); await synced(tel);
 
   // Sauvegarde : exportée par Boris, importée chez son proche
   await act(tel, 'account'); await shot(tel, '8b-compte-tel');

@@ -50,11 +50,16 @@ Chaque push sur `main` met `site/` en ligne sur GitHub Pages (`.github/workflows
 ## Appli Android
 
 `android/` emballe `site/` avec Capacitor. `CompanionPlugin.java` et `Rest.java` ajoutent ce que le site ne peut pas
-faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pendant la séance, connexion Google du téléphone.
+faire : compte à rebours et alerte sur l'écran verrouillé, écran allumé pendant la séance, connexion Google du téléphone,
+mise à jour sans navigateur (`Update.java`).
 `site/js/native.js` fait le lien.
 
-- Essayer sur un émulateur : pousser sur la branche `android`.
-- Publier une version : augmenter le numéro dans `android/version.txt` sur `main`. L'APK arrive dans les Releases,
-  et les applis installées proposent la mise à jour (accueil et « Mon compte »), vérifiée à chaque retour dans l'appli.
+- Essayer sur un émulateur : ouvrir une pull request qui touche à `android/`, ou pousser sur la branche `android`.
+- Les applis installées proposent chaque nouveauté (accueil et « Mon compte »), vérifiée à chaque retour dans l'appli.
+  - Changement dans `site/` seulement : ne pas toucher à `android/version.txt`. La mise en ligne publie aussi les écrans
+    (`appli.json`, `appli-<version>.zip`) ; l'appli les télécharge et se recharge sur place. Si de nouveaux écrans
+    ne démarrent pas, l'ouverture suivante revient à ceux de l'APK.
+  - Changement dans `android/` (ou de Capacitor) : augmenter le numéro dans `android/version.txt`. L'APK arrive dans les
+    Releases ; l'appli le télécharge, et Android demande de confirmer l'installation.
 - La clé de signature est dans le secret `ANDROID_SIGNING` (`motdepasse:keystore en base64`). La perdre oblige
   tout le monde à désinstaller puis réinstaller l'appli.
