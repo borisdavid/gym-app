@@ -34,6 +34,9 @@ proposée quand on ajoute l'exercice. Reps et poids acceptent deux décimales.
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 
+Exercice reporté : `later` sur l'exercice de séance (et sur l'autre du bi-set). `nextItem` ne le propose qu'après tous les
+autres, et une série faite l'efface. En équipe, chacun reporte pour soi ; les autres le voient seulement dans `members`.
+
 Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la liste commune des exercices (`plan`, avec
 `exos` pour leurs noms) et les séries de chaque membre (`members`). Chacun garde sa propre séance dans son carnet, liée par
 `team.code`, et tout le document se recalcule depuis elle : une coupure de réseau ne perd rien. Ajouter, remplacer ou retirer
@@ -46,7 +49,7 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/plus-tard.js"   # Java 25 ou plus
 
 ## Mise en ligne
 

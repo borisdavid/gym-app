@@ -79,13 +79,13 @@
   const current = (s) => {
     const open = s.items.find((i) => i.id === ui.open);
     if (open) return open;
-    const i = s.items.find((x) => !L.isFull(x)), a = i && !L.openSet(i) && L.after(s.items, i);
-    return a && a.chain ? a.item : i || s.items[s.items.length - 1];
+    return L.nextItem(s.items) || s.items[s.items.length - 1];
   };
 
   const duo = (b, html, tag) => (b.length > 1 ? `<div class="duo"><p class="duo-tag">${tag}</p>${html}</div>` : html);
+  const late = (i) => i.later && !L.isFull(i);
   const exoButton = (i, it) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
-    aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`;
+    aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}${late(i) ? ', reporté' : ''}"><b>${esc(exo(i.exId).name)}</b>${late(i) ? '<span class="late">Reporté</span>' : ''}${plates(i.sets.length, i.target)}</button>`;
   const exoList = (s, it) => L.blocks(s.items).map((b) => duo(b, b.map((i) => exoButton(i, it)).join(''), 'Bi-set')).join('') +
     '<button data-act="live-add">Ajouter un exercice</button>';
 
@@ -116,6 +116,9 @@
     const editing = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
     const full = L.isFull(it) && editing < 0 && ui.extra !== it.id;
     const next = L.after(s.items, it).item, mate = L.partner(s.items, it);
+    const calm = !full && editing < 0 && !L.openSet(it), fresh = full || (editing < 0 && !it.sets.length && !(mate && mate.sets.length));
+    // Entre deux exercices, un geste suffit pour revenir à celui qu'on a reporté.
+    const back = (fresh ? L.postponed(s.items, it) : []).filter((i) => !(full && i === next));
     return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
       ${mate ? `<div class="duo two"><p class="duo-tag">Bi-set</p>${s.items.filter((i) => i === it || i === mate).map((i) => exoButton(i, it)).join('')}</div>` : ''}<h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
       ${it.sets.length ? `<div class="tags done" aria-label="Séries faites, touche pour corriger">${it.sets.map((t, k) =>
@@ -123,9 +126,10 @@
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
+      ${calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : ''}
+      ${back.map((i) => `<div class="row back"><span class="grow">Reporté : <b>${esc(exo(i.exId).name)}</b></span><button data-act="open" data-i="${i.id}">Y revenir</button></div>`).join('')}
       <div class="row">${last ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
-        ${full || editing >= 0 || L.openSet(it) ? '' : `<button class="txt" data-act="swap">Machine prise ? Remplacer</button>
-        ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}`}</div></section>`;
+        ${calm && !it.sets.length ? '<button class="txt" data-act="live-del">Retirer</button>' : ''}</div></section>`;
   };
 
   // Titre, objectif et consigne de la série à faire, selon son type.
@@ -583,6 +587,7 @@
       }
       try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
       const c = copy(s), i = c.items.find((x) => x.id === it.id);
+      L.setLater(c.items, i, false);
       advance(s, c, i, L.record(i, { w, r }, Date.now()));
     },
     'set-stop': () => {
@@ -600,6 +605,18 @@
       openSheet(`<div class="row"><h2 class="grow">${esc(exo(x).name)}</h2><button data-act="close">Fermer</button></div>
         <div class="list">${L.history(D.sessions, x, s).map((h) => `<div><div class="grow"><b>${day(h.at)}</b> <span class="soft sm">${esc(h.name)}</span>
           <div class="tags" style="margin-top:6px">${h.sets.map((t) => `<span>${esc(L.fmtSet(t))}</span>`).join('')}</div></div></div>`).join('')}</div>`);
+    },
+    // Passe à la suite sans rien perdre ; le repos en cours continue.
+    'later': () => {
+      const s = L.active(D.sessions), it = current(s), next = L.nextItem(s.items, it.id);
+      if (!next) return;
+      const go = (id, on) => {
+        const now = L.active(D.sessions); if (!now) return;
+        ui.open = id; ui.edit = null; ui.draft = null; ui.extra = null;
+        change('sessions', now, (c) => { const i = c.items.find((x) => x.id === it.id); if (i) L.setLater(c.items, i, on); }); scrollTo(0, 0);
+      };
+      go(next.id, true);
+      toast((L.partner(s.items, it) ? 'Bi-set' : exo(it.exId).name) + ' : reporté.', () => go(it.id, false));
     },
     'swap': () => {
       const s = L.active(D.sessions), it = current(s);
