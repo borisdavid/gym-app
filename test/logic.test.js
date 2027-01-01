@@ -394,6 +394,43 @@ test('exercice reporté : en équipe, les autres le voient sans que leur liste c
   assert.equal(L.mateAt({ ...L.toMate(lui, 'Paul'), later: 'x' }, plan).id, a.id);
 });
 
+test('deux machines ne mélangent ni leurs valeurs ni leur historique', () => {
+  const on = (m, w, r) => ({ ...set('poulie', w, r), m }), now = (place, item) => ({ id: 'now', startedAt: 9, place, items: [item] });
+  const item = (more) => ({ id: 'i', exId: 'poulie', repMin: 8, sets: [], ...more });
+  const sessions = {
+    a: sess('a', 1, [{ sets: [on('Poulie du fond', 40, 10)] }], { place: 'Basic-Fit' }),
+    b: sess('b', 2, [{ sets: [on('Poulie double', 20, 12)] }], { place: 'Basic-Fit' }),
+    c: sess('c', 3, [{ sets: [on('Poulie double', 70, 6)] }], { place: 'Maison' }),
+  };
+  const last = (place, i) => L.lastPerf(sessions, 'poulie', now(place, i), i);
+  const auto = item(), fond = item({ machines: { poulie: 'poulie du FOND' } });
+  assert.equal(L.machineOf(sessions, now('basic-fit', auto), auto), 'Poulie double', 'la dernière utilisée dans ce lieu');
+  assert.deepEqual(last('Basic-Fit', auto).sets, [on('Poulie double', 20, 12)], 'pas celle de la maison, au même nom');
+  assert.deepEqual(last('Basic-Fit', fond).sets, [on('Poulie du fond', 40, 10)]);
+  assert.equal(last('Hôtel', auto), null, 'lieu inconnu : rien à proposer');
+  assert.equal(last('Basic-Fit', item({ machines: { poulie: 'Neuve' } })), null);
+  assert.deepEqual(L.machinesIn(sessions, now('Basic-Fit', auto), 'poulie'), { mine: ['Poulie double', 'Poulie du fond'], others: [] });
+  assert.deepEqual(L.machinesIn(sessions, now('Basic-Fit', auto), 'autre').others, ['Poulie double', 'Poulie du fond']);
+  // Changée en cours d'exercice : la série de l'autre machine ne sert pas de modèle
+  assert.deepEqual(L.prefill(item({ sets: [on('Poulie double', 20, 12)] }), last('Basic-Fit', fond), 2.5, 'Poulie du fond'), { w: 40, r: 10 });
+  assert.equal(L.readName('  poulie   du fond ', ['Poulie du fond']), 'Poulie du fond');
+});
+
+test('sans machine précisée, rien ne change ; la nommer reprend les valeurs d’avant', () => {
+  const sessions = { a: sess('a', 1, [{ sets: [set('p', 40, 10)] }], { place: 'Basic-Fit' }) };
+  const i = { id: 'i', exId: 'p', sets: [set('p', 42, 9)] }, now = (place) => ({ id: 'n', startedAt: 9, place, items: [i] });
+  assert.deepEqual(L.lastPerf(sessions, 'p', now('Basic-Fit'), i), { at: 1, sets: [set('p', 40, 10)] });
+  assert.equal(L.lastPerf(sessions, 'p', now('Maison'), i).from, 'Basic-Fit');
+  L.setMachine(i, 'Poulie', '');
+  assert.equal(i.sets[0].m, 'Poulie', 'la série déjà faite aujourd’hui aussi');
+  assert.deepEqual(L.lastPerf(sessions, 'p', now('Basic-Fit'), i), { at: 1, unnamed: true, sets: [set('p', 40, 10)] });
+  assert.equal(L.lastPerf(sessions, 'p', now('Maison'), i), null);
+  L.setMachine(i, 'Autre', 'Poulie'); assert.equal(i.sets[0].m, 'Poulie', 'changer ne vaut que pour la suite');
+  const s = now('Maison'); L.setPlace(s, 'Hôtel'); assert.equal(i.machines.p, 'Autre');
+  s.items.push({ sets: [], machines: { p: 'x' } }); L.setPlace(s, ''); assert.ok(!('place' in s) && !s.items[1].machines);
+  assert.ok(!/Poulie|Autre/.test(JSON.stringify([L.toMate(s, 'B'), L.toPlan(i, 0)])), 'reste personnel en équipe');
+});
+
 test('chrono de séance : minutes, heures, séance rouverte', () => {
   const at = (sec, extra) => L.elapsed({ startedAt: 1000, endedAt: null, ...extra }, 1000 + sec * 1000);
   assert.equal(at(0), '0:00');

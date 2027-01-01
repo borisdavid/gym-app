@@ -27,7 +27,8 @@
   const newItem = (x) => L.newItem(x, exo(x).unit);
   // L'exercice retient l'unité choisie, pour la proposer la prochaine fois qu'on l'ajoute.
   const learnUnit = (id, unit) => { if (L.unitOf(exo(id)) !== unit) change('exercises', exo(id), (e) => { if (unit) e.unit = unit; else delete e.unit; }, true); };
-  const prefill = (it, last) => L.prefill(it, last, exo(it.exId).step || 2.5);
+  const machine = (it) => L.machineOf(D.sessions, L.active(D.sessions), it);
+  const prefill = (it, last) => L.prefill(it, last, exo(it.exId).step || 2.5, machine(it));
   const muscles = (id) => exo(id).muscles.join(', ');
   const plates = (n, total) => '<span class="plates" aria-hidden="true">' +
     Array.from({ length: Math.max(n, total) }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('') + '</span>';
@@ -104,7 +105,8 @@
 
   const viewLive = (s) => {
     const it = current(s);
-    return `<div class="wrap live"><div class="wide row"><p class="grow"><b class="name-live">${esc(s.name)}</b><span id="elapsed" role="timer" aria-label="Durée de la séance">${L.elapsed(s, Date.now())}</span> <span id="step" class="soft"></span></p>
+    return `<div class="wrap live"><div class="wide row"><p class="grow"><b class="name-live">${esc(s.name)}</b><span id="elapsed" role="timer" aria-label="Durée de la séance">${L.elapsed(s, Date.now())}</span> <span id="step" class="soft"></span>
+          <button class="txt place" data-act="place">${s.place ? `<span class="soft">Lieu :</span> ${esc(s.place)}` : 'Préciser le lieu'}</button></p>
         ${s.team ? '' : '<button data-act="invite">Inviter</button>'}<button data-act="finish">Terminer</button></div>
       ${s.team ? viewMates(s, it) : ''}<nav class="exos" aria-label="Exercices">${exoList(s, it)}</nav>
       ${it ? panel(s, it) : '<section><h1>Par quoi commences-tu ?</h1><button class="pri big gap" data-act="live-add">Choisir un exercice</button></section>'}</div>`;
@@ -115,23 +117,27 @@
     const e = exo(it.exId), last = L.lastPerf(D.sessions, it.exId, s, it);
     const editing = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
     const full = L.isFull(it) && editing < 0 && ui.extra !== it.id;
+    const m = editing < 0 ? machine(it) : it.sets[editing].m, busy = editing < 0 && L.openSet(it);
+    const other = (t) => [t.x !== it.exId ? exo(t.x).name : '', t.m && !L.alike(t.m, machine(it)) ? t.m : ''].filter(Boolean).join(', ');
     const next = L.after(s.items, it).item, mate = L.partner(s.items, it);
     const calm = !full && editing < 0 && !L.openSet(it), fresh = full || (editing < 0 && !it.sets.length && !(mate && mate.sets.length));
     // Entre deux exercices, un geste suffit pour revenir à celui qu'on a reporté.
     const back = (fresh ? L.postponed(s.items, it) : []).filter((i) => !(full && i === next));
     // Tant qu'on cherche la machine, ce choix passe avant la saisie.
-    const seeking = ui.rest && ui.rest.find && ui.rest.s === s.id, busy = calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : '';
+    const seeking = ui.rest && ui.rest.find && ui.rest.s === s.id, taken = calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : '';
     return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
       ${back.map((i) => `<div class="row back"><span class="grow">Reporté : <b>${esc(exo(i.exId).name)}</b></span><button data-act="open" data-i="${i.id}">Y revenir</button></div>`).join('')}
       ${mate ? `<div class="duo two"><p class="duo-tag">Bi-set</p>${s.items.filter((i) => i === it || i === mate).map((i) => exoButton(i, it)).join('')}</div>` : ''}<h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
-      ${seeking ? busy : ''}
+      ${m ? `<button class="txt place" data-act="machine" ${busy ? 'disabled' : ''}><span class="soft">Machine :</span> ${esc(m)}</button>` : ''}
+      ${seeking ? taken : ''}
       ${it.sets.length ? `<div class="tags done" aria-label="Séries faites, touche pour corriger">${it.sets.map((t, k) =>
-        `<button data-act="set-edit" data-k="${k}" aria-pressed="${k === editing}" aria-label="Corriger la série ${k + 1}, ${esc(L.fmtSet(t))}">${t.x !== it.exId ? esc(exo(t.x).name) + ' : ' : ''}${esc(L.fmtSet(t))}</button>`).join('')}</div>` : ''}
+        `<button data-act="set-edit" data-k="${k}" aria-pressed="${k === editing}" aria-label="Corriger la série ${k + 1}, ${esc(L.fmtSet(t))}">${other(t) ? esc(other(t)) + ' : ' : ''}${esc(L.fmtSet(t))}</button>`).join('')}</div>` : ''}
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
-      ${seeking ? '' : busy}
-      <div class="row">${last ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
+      ${seeking ? '' : taken}
+      <div class="row">${L.history(D.sessions, it.exId, s).length ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
+        ${m || busy || full ? '' : '<button class="txt" data-act="machine">Préciser la machine</button>'}
         ${calm && !it.sets.length ? '<button class="txt" data-act="live-del">Retirer</button>' : ''}</div></section>`;
   };
 
@@ -164,7 +170,8 @@
   // Saisie d'une série. k < 0 : ce qui est à faire, sinon correction de la série k.
   const entry = (s, it, k, last) => {
     const o = k < 0 ? L.openSet(it) : null;
-    const key = [s.id, it.id, it.exId, k, it.sets.length, o ? o.open + (o.parts || o.drops).length : ''].join(':');
+    const on = k < 0 ? machine(it) : it.sets[k].m || '';
+    const key = [s.id, it.id, it.exId, on, k, it.sets.length, o ? o.open + (o.parts || o.drops).length : ''].join(':');
     if (!ui.draft || ui.draft.key !== key) {
       const v = k < 0 ? prefill(it, last) : it.sets[k];
       ui.draft = { key, w: fmt(v.w), r: fmt(v.r), unit: k < 0 ? L.unitOf(it) : v.u || '' };
@@ -175,10 +182,11 @@
     // Bi-set : dire quoi enchaîner, avant la première série comme avant la seconde.
     const mate = k < 0 && !o && L.partner(s.items, it), late = mate ? mate.sets.length - it.sets.length : 0;
     const link = !mate ? '' : late > 0 ? 'Enchaîne tout de suite, sans repos.' : late === 0 && !L.isFull(mate) ? `Puis ${exo(mate.exId).name}, sans repos.` : '';
-    const nth = it.sets.filter((x) => x.x === it.exId).length, was = k < 0 && last && last.sets[o ? nth - 1 : nth];
+    const nth = it.sets.filter((x) => x.x === it.exId && L.alike(x.m, on)).length, was = k < 0 && last && last.sets[o ? nth - 1 : nth];
     const ref = was && (!o || (o.k === 'mini' && was.k === 'mini')) ? was : null;
-    const first = k < 0 && !last && !it.sets.length && (it.amrap ? 'Première fois : choisis ta charge, ou laisse vide au poids du corps.' : ui.draft.unit ? `Première fois : prends un poids que tu peux tenir sur ${L.reps(it, ui.draft.unit)}.`
-      : `Première fois : prends un poids que tu peux soulever ${L.span(it)} fois.`);
+    const debut = on ? 'Première fois sur cette machine : ' : L.history(D.sessions, it.exId, s).length ? 'Première fois ici : ' : 'Première fois : ';
+    const first = k < 0 && !last && !nth && debut + (it.amrap ? 'choisis ta charge, ou laisse vide au poids du corps.' : ui.draft.unit ? `prends un poids que tu peux tenir sur ${L.reps(it, ui.draft.unit)}.`
+      : `prends un poids que tu peux soulever ${L.span(it)} fois.`);
     const f = (id, label, val, top) => `${top || `<label for="${id}">${label}</label>`}<div class="step"><button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button>
       <input id="${id}" data-f="draft" inputmode="decimal" autocomplete="off" value="${esc(val)}" aria-label="${label}" ${id === 'w' ? 'placeholder="0"' : ''}>
       <button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
@@ -187,7 +195,7 @@
     // Avant la première série, le nom du champ est un choix : reps, mètres ou secondes.
     const unit = k < 0 && !it.sets.length && unitPick('class="unit" id="unit" data-f="unit" aria-label="Compter en"', ui.draft.unit);
     return `<div class="entry"><div class="row"><h2 class="grow">${g.title}</h2><span class="target">${g.aim}</span></div>
-      ${[g.tip, link, ref ? 'Dernière fois : ' + L.fmtSet(ref) : first].filter(Boolean).map((t) => `<p class="soft">${esc(t)}</p>`).join('')}
+      ${[g.tip, link, ref ? `Dernière fois${last.from ? ` (${last.from})` : last.unnamed ? ', machine non précisée' : ''} : ` + L.fmtSet(ref) : first].filter(Boolean).map((t) => `<p class="soft">${esc(t)}</p>`).join('')}
       ${same ? '' : f('w', 'Poids en kg', ui.draft.w)}${f('r', same ? U.word + ' depuis la pause' : U.name, ui.draft.r, unit)}
       ${minis.length ? `<span class="soft sm">Mini-séries</span><div class="minis">${minis.map((_, n) => `<input id="mini${n + 1}" data-f="draft" inputmode="decimal" autocomplete="off" value="${esc(ui.draft['mini' + (n + 1)])}" aria-label="Mini-série ${n + 1}">`).join('')}</div>` : ''}
       <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? esc(sayDraft()) : 'Enregistrer'}</button>
@@ -271,11 +279,15 @@
     const list = L.done(D.sessions);
     return `<div class="wrap" style="padding-top:26px"><h1>Historique</h1>${list.length ? `<div class="list">${list.slice(0, ui.more || 60).map((s) => {
       const t = L.stats(s);
-      return `<a href="#seance-${esc(s.id)}"><div class="grow"><h3>${esc(s.name)}</h3><span class="soft">${day(s.startedAt)}</span></div>
+      return `<a href="#seance-${esc(s.id)}"><div class="grow"><h3>${esc(s.name)}</h3><span class="soft">${day(s.startedAt)}${s.place ? ', ' + esc(s.place) : ''}</span></div>
         <span class="soft" style="text-align:right">${plural(t.sets, 'série')}<br>${t.minutes} min</span></a>`;
     }).join('')}</div>${list.length > (ui.more || 60) ? '<button data-act="more" style="margin-top:14px">Voir plus</button>' : ''}`
       : '<p class="empty soft">Tes séances terminées apparaîtront ici.</p>'}</div>`;
   };
+
+  // Les séries d'un exercice, machine par machine.
+  const byMachine = (sets) => [...new Set(sets.map((t) => t.m || ''))].map((m) => `${m ? `<span class="soft sm" style="display:block">Machine : ${esc(m)}</span>` : ''}
+    <div class="tags" style="margin-top:6px">${sets.filter((t) => (t.m || '') === m).map((t) => `<span>${esc(L.fmtSet(t))}</span>`).join('')}</div>`).join('');
 
   // Où est passé le temps de la séance. Rien pour les séances d'avant ce chrono.
   const STEPS = { find: 'Trouver la machine', warm: 'Échauffement', set: 'Séries', rest: 'Repos' };
@@ -294,12 +306,13 @@
     const t = L.stats(s);
     return `<div class="wrap" style="padding-top:20px"><a href="#historique" class="soft">Tout l'historique</a>
       <h1 style="margin-top:10px">${esc(s.name)}</h1><p class="soft">${day(s.startedAt)}, ${t.minutes} min, ${plural(t.sets, 'série')}, ${Math.round(t.volume).toLocaleString('fr-FR')} kg soulevés</p>
+      ${s.place ? `<p class="soft">Lieu : ${esc(s.place)}</p>` : ''}
       ${s.with && s.with.length ? `<p class="soft">Avec ${esc(s.with.join(', '))}</p>` : ''}
       ${s.note ? `<p style="margin-top:10px">${esc(s.note)}</p>` : ''}
       <div class="list">${s.items.filter((i) => i.sets.length).map((i) => [...new Set(i.sets.map((x) => x.x))].map((x) => `<div><div class="grow"><b>${esc(exo(x).name)}</b>
         ${L.partner(s.items, i) ? `<span class="soft sm" style="display:block">En bi-set avec : ${esc(exo(L.partner(s.items, i).exId).name)}</span>` : ''}
         ${x !== i.planned ? `<span class="soft sm" style="display:block">À la place de : ${esc(exo(i.planned).name)}</span>` : ''}
-        <div class="tags" style="margin-top:6px">${i.sets.filter((v) => v.x === x).map((v) => `<span>${esc(L.fmtSet(v))}</span>`).join('')}</div></div></div>`).join('')).join('')}</div>
+        ${byMachine(i.sets.filter((v) => v.x === x))}</div></div>`).join('')).join('')}</div>
       ${viewTimes(s)}
       <div class="row gap"><button data-act="reopen" data-s="${esc(s.id)}">Corriger la séance</button>
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
@@ -410,6 +423,26 @@
     $('#found').innerHTML = html;
   };
 
+  // Choisir un nom déjà utilisé d'une touche, ou en écrire un nouveau.
+  let onName = null, nameKnown = [];
+  const askName = (title, o, cb) => {
+    onName = cb; nameKnown = o.lists.flatMap((l) => l[1]);
+    const line = (n) => `<button class="pick" data-act="name-pick" data-n="${esc(n)}" ${L.alike(n, o.now) ? 'aria-current="true"' : ''}>${esc(n)}</button>`;
+    openSheet(`<div class="row"><h2 class="grow">${title}</h2><button data-act="close">Fermer</button></div>
+      ${o.say ? `<p class="soft sm" style="margin-top:8px">${o.say}</p>` : ''}
+      ${o.lists.filter((l) => l[1].length).map(([h, l]) => (h ? `<h3 style="margin-top:18px">${h}</h3>` : '') + l.map(line).join('')).join('')}
+      <label style="margin-top:16px">${nameKnown.length ? o.label : 'Nom'}<input id="n-name" maxlength="40" autocomplete="off" placeholder="${o.hint}"></label>
+      <div class="row" style="margin-top:12px"><button class="pri" data-act="name-ok">Enregistrer</button>${o.now ? `<button class="txt" data-act="name-pick" data-n="">${o.none}</button>` : ''}</div>`);
+    if (!nameKnown.length) $('#n-name').focus();
+  };
+  // Ce qui est déjà tapé reste, même si les valeurs proposées changent.
+  const keepDraft = (fn) => {
+    const d = ui.draft; fn();
+    if (!d || !d.typed || !ui.draft || ui.draft === d) return;
+    for (const f of document.querySelectorAll('[data-f=draft]')) if (f.id in d) f.value = ui.draft[f.id] = d[f.id];
+    ui.draft.typed = true; relabel(); saveUi();
+  };
+
   /* ---------- minuteur ---------- */
   let audio = null;
   const beep = () => {
@@ -475,10 +508,12 @@
     if (i && !L.isFull(i) && (L.isNew(c.items, i) || i.later) && !(p && (p.k === 'rest' || p.i === i.id))) seek(c, i);
   };
   const unlock = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ } };
+  // Une séance commence là où la précédente s'est faite.
+  const here = (s) => { const l = L.done(D.sessions)[0]; if (l && l.place) s.place = l.place; return s; };
   const begin = (p, d) => {
     if (L.active(D.sessions)) { location.hash = 'seance'; return render(); }
     ui = { open: null, edit: null, draft: null, rest: null };
-    const s = L.newSession(p, d, Date.now()); goTo(s, current(s)); S.put('sessions', s);
+    const s = here(L.newSession(p, d, Date.now())); goTo(s, current(s)); S.put('sessions', s);
     N.askNotifications();
     if (route() !== 'seance') location.hash = 'seance'; else shown = '';
     render();
@@ -500,6 +535,7 @@
       const s = await T.join(code);
       if (live) { if (live.team) T.quit(live.team.code); S.del('sessions', live.id); }
       ui = { open: null, edit: null, draft: null, rest: null };
+      here(s); if (live) L.setPlace(s, live.place);
       goTo(s, current(s)); S.put('sessions', s); N.askNotifications();
       if (sheet.open) sheet.close();
       location.hash = 'seance'; render(); scrollTo(0, 0);
@@ -620,7 +656,7 @@
       const inp = $('#' + b.dataset.t), s = L.active(D.sessions), e = exo(current(s).exId);
       const inc = b.dataset.t === 'w' ? e.step || 2.5 : L.UNITS[L.unitOf(ui.draft)].inc;
       inp.value = fmt(Math.max(0, (L.parseNum(inp.value) || 0) + inc * +b.dataset.s));
-      inp.classList.remove('bad'); ui.draft[b.dataset.t] = inp.value; saveUi(); relabel();
+      inp.classList.remove('bad'); ui.draft.typed = true; ui.draft[b.dataset.t] = inp.value; saveUi(); relabel();
     },
     'validate': (b) => {
       const wi = $('#w'), ri = $('#r'), typed = wi ? wi.value : ui.draft.w;
@@ -644,7 +680,7 @@
       unlock();
       const c = copy(s), i = c.items.find((x) => x.id === it.id);
       L.setLater(c.items, i, false);
-      advance(s, c, i, L.record(i, { w, r }, Date.now()));
+      advance(s, c, i, L.record(i, { w, r, m: machine(it) }, Date.now()));
     },
     'set-stop': () => {
       const s = L.active(D.sessions), c = copy(s), i = c.items.find((x) => x.id === current(s).id);
@@ -659,8 +695,8 @@
     'past': () => {
       const s = L.active(D.sessions), x = current(s).exId;
       openSheet(`<div class="row"><h2 class="grow">${esc(exo(x).name)}</h2><button data-act="close">Fermer</button></div>
-        <div class="list">${L.history(D.sessions, x, s).map((h) => `<div><div class="grow"><b>${day(h.at)}</b> <span class="soft sm">${esc(h.name)}</span>
-          <div class="tags" style="margin-top:6px">${h.sets.map((t) => `<span>${esc(L.fmtSet(t))}</span>`).join('')}</div></div></div>`).join('')}</div>`);
+        <div class="list">${L.history(D.sessions, x, s).map((h) => `<div><div class="grow"><b>${day(h.at)}</b> <span class="soft sm">${esc([h.name, h.s.place].filter(Boolean).join(', '))}</span>
+          ${byMachine(h.sets)}</div></div>`).join('')}</div>`);
     },
     // Passe à la suite sans rien perdre ; le repos encore dû est gardé.
     'later': () => {
@@ -684,6 +720,25 @@
         show(it.id, (c) => { flag(c, false); if (same) c.log = copy(log); else goTo(c, c.items.find((x) => x.id === it.id)); });
       });
     },
+    'place': () => {
+      const s = L.active(D.sessions);
+      askName('Où es-tu ?', { label: 'Autre lieu', hint: 'Par exemple : Basic-Fit', now: s.place, lists: [['', L.placesIn(D.sessions)]], none: 'Ne pas préciser' },
+        (v) => keepDraft(() => change('sessions', L.active(D.sessions), (c) => L.setPlace(c, v))));
+    },
+    // Sur une série qu'on corrige, le choix ne vaut que pour elle.
+    'machine': () => {
+      const s = L.active(D.sessions), it = current(s), k = ui.edit && ui.edit.i === it.id && it.sets[ui.edit.k] ? ui.edit.k : -1;
+      const was = k < 0 ? machine(it) : it.sets[k].m || '', { mine, others } = L.machinesIn(D.sessions, s, k < 0 ? it.exId : it.sets[k].x);
+      askName('Quelle machine ?', { label: 'Autre machine', hint: 'Par exemple : poulie du fond', now: was, none: 'Ne pas préciser',
+        say: 'Chaque machine garde ses propres poids. Elle te sera proposée d’office la prochaine fois.',
+        lists: [['', mine], [mine.length ? 'Utilisées pour d’autres exercices' : '', others]] }, (v) => {
+        ui.open = it.id;
+        keepDraft(() => editLive((i) => { if (k < 0) L.setMachine(i, v, was); else if (v) i.sets[k].m = v; else delete i.sets[k].m; }));
+        if (k < 0 && was && it.sets.length && !L.alike(was, v)) toast('Changé pour la suite. Touche une série pour corriger les précédentes.');
+      });
+    },
+    'name-pick': (b) => { const f = onName; sheet.close(); f(b.dataset.n); },
+    'name-ok': () => { const v = L.readName($('#n-name').value, nameKnown); if (!v) return $('#n-name').classList.add('bad'); const f = onName; sheet.close(); f(v); },
     'swap': () => {
       const s = L.active(D.sessions), it = current(s);
       pick('Remplacer ' + exo(it.exId).name, { first: [it.planned, ...it.alts].filter((x) => x !== it.exId), muscle: exo(it.planned).muscles[0], not: [it.exId] }, (x) => {
@@ -813,7 +868,7 @@
   document.addEventListener('input', (e) => {
     const el = e.target, f = el.dataset.f;
     if (f === 'q') return found();
-    if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); relabel(); return saveUi(); }
+    if (f === 'draft') { ui.draft.typed = true; ui.draft[el.id] = el.value; el.classList.remove('bad'); relabel(); return saveUi(); }
     if (f === 'unit') {
       const w = ui.draft.w, it = current(L.active(D.sessions));
       ui.draft = null; ui.open = it.id; learnUnit(it.exId, el.value);
@@ -863,6 +918,7 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 't-code') return $('[data-act=join-ok]').click();
+    if (e.key === 'Enter' && e.target.id === 'n-name') return $('[data-act=name-ok]').click();
     if (e.key !== 'Enter' || e.target.dataset.f !== 'draft') return;
     e.preventDefault(); if (e.target.id === 'w') { $('#r').focus(); $('#r').select(); } else $('[data-act=validate]').click();
   });
