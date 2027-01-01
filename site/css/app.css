@@ -114,6 +114,11 @@ summary{cursor:pointer;font-weight:600;min-height:44px;padding:10px 0}
 .nums.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .nums input{text-align:center}
 .nums select{padding-inline:8px}
+.range .max{grid-column:1/-1;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:600}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.check input{width:22px;height:22px;min-height:0;margin:0;padding:0;accent-color:var(--red)}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:4px 0 14px}
+.minis input{text-align:center}
 .day{background:var(--panel);border-radius:12px;padding:16px;margin-top:18px}
 .name{font:700 26px/1.1 "Barlow Condensed",sans-serif}
 

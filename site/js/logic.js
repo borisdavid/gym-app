@@ -20,15 +20,18 @@
      Le nombre reste dans r, repMin et repMax ; range est la fourchette de départ, inc le pas des boutons. */
   const UNITS = {
     '': { name: 'Répétitions', word: 'Reps', short: 'reps', aimed: 'Reps visées', inc: 1 },
-    m: { name: 'Mètres', word: 'Mètres', short: 'm', aimed: 'Mètres visés', inc: 5, range: { repMin: 20, repMax: 40 } },
-    s: { name: 'Secondes', word: 'Secondes', short: 's', aimed: 'Secondes visées', inc: 5, range: { repMin: 30, repMax: 60 } },
+    m: { name: 'Mètres', word: 'Mètres', short: 'm', aimed: 'Mètres visés', inc: 5, range: { repMin: 20, repMax: 40 }, mini: 10 },
+    s: { name: 'Secondes', word: 'Secondes', short: 's', aimed: 'Secondes visées', inc: 5, range: { repMin: 30, repMax: 60 }, mini: 10 },
   };
   const unitOf = (i) => (Object.keys(UNITS).includes(i.unit) ? i.unit : '');
   const count = (n, unit) => fmt(n) + ' ' + UNITS[unit].short;
   const load = (s, u) => (s.w ? fmt(s.w) + ' kg × ' : 'Poids du corps × ') + (u ? count(s.r, u) : fmt(s.r));
-  // « 60 kg × 12 (6+3+3) » ou « 60 kg × 10, puis 47,5 kg × 8 »
-  const fmtSet = (s) => load(s, unitOf({ unit: s.u })) + (s.parts && s.parts.length > 1 ? ' (' + s.parts.map(fmt).join('+') + ')' : '') +
-    (s.drops || []).map((d) => ', puis ' + load(d, unitOf({ unit: s.u }))).join('');
+  // « 60 kg × 12 (6+3+3) », « 60 kg × 10, puis 47,5 kg × 8 » ou, en myo-reps, « 60 kg × 15, puis 8+8+5 »
+  const fmtSet = (s) => {
+    const u = unitOf({ unit: s.u }), more = (s.parts || []).length > 1, sum = (p) => p.map(fmt).join('+');
+    if (s.k === 'mini' && s.parts) return load({ w: s.w, r: s.parts[0] }, u) + (more ? ', puis ' + sum(s.parts.slice(1)) + (u ? ' ' + UNITS[u].short : '') : '');
+    return load(s, u) + (more ? ' (' + sum(s.parts) + ')' : '') + (s.drops || []).map((d) => ', puis ' + load(d, u)).join('');
+  };
 
   const done = (sessions) => Object.values(sessions).filter((s) => s.status === 'done')
     .sort((a, b) => b.startedAt - a.startedAt);
@@ -56,14 +59,21 @@
   /* Types de séries. Un exercice sans type est classique.
      top       : une grosse série, puis des back-off plus légers (back)
      restpause : une série coupée de pauses courtes (pause) jusqu'au total visé
+     myoreps   : une série longue, puis des mini-séries de mini reps après de courtes pauses, jusqu'à ne plus y arriver
+     topmyo    : une grosse série, puis des myo-reps plus légers (back)
      myo       : une série au maximum, puis des séries qui doivent refaire ses reps, pauses courtes permises
      drop      : en plus d'une série classique ou d'un back-off, des baisses de charge sans repos
+     amrap, sur l'exercice ou sur back : autant de reps que possible, la fourchette ne compte plus.
      Une série en cours de pause ou de drop porte open: 'pause' | 'drop'. */
   const TYPES = {
     straight: { name: 'Classique', hint: 'Toutes les séries se ressemblent.',
       set: { sets: 3, repMin: 8, repMax: 12, rest: 120 } },
     top: { name: 'Top set et back-off', hint: 'Une grosse série lourde, puis des séries plus légères et plus longues.',
       set: { sets: 3, repMin: 5, repMax: 8, rest: 180, back: { repMin: 8, repMax: 12, pct: 15 } } },
+    myoreps: { name: 'Myo-reps', hint: 'Une série longue, puis des mini-séries avec une toute petite pause, jusqu’à ne plus y arriver.',
+      set: { sets: 1, repMin: 12, repMax: 20, rest: 180, pause: 15, mini: 8 } },
+    topmyo: { name: 'Top set et myo-reps', hint: 'Une grosse série lourde, puis des myo-reps plus légers : une série longue et des mini-séries, jusqu’à ne plus y arriver.',
+      set: { sets: 2, repMin: 5, repMax: 8, rest: 180, back: { repMin: 12, repMax: 20, pct: 25 }, pause: 15, mini: 8 } },
     restpause: { name: 'Rest-pause', hint: 'Une grosse série, avec de courtes pauses pour atteindre le total de reps.',
       set: { sets: 1, repMin: 15, repMax: 20, rest: 180, pause: 30 } },
     myo: { name: 'Myo match', hint: 'Une série au maximum, puis on refait le même nombre de reps avec de courtes pauses.',
@@ -71,9 +81,12 @@
   };
   const typeOf = (i) => (TYPES[i.type] ? i.type : 'straight');
   const canDrop = (i) => ['straight', 'top'].includes(typeOf(i));
+  const hasTop = (i) => ['top', 'topmyo'].includes(typeOf(i));
+  // Un rest-pause vise un total de reps : l'AMRAP n'y a pas de sens.
+  const canAmrap = (i) => typeOf(i) !== 'restpause';
   // Passe un exercice du programme à un autre type, avec des réglages de départ sensés.
   const setType = (i, type) => {
-    delete i.back; delete i.pause;
+    for (const k of ['back', 'pause', 'mini', 'amrap']) delete i[k];
     Object.assign(i, JSON.parse(JSON.stringify(TYPES[type].set)), { type });
     if (!canDrop(i)) delete i.drop;
     if (unitOf(i)) ranges(i);
@@ -82,6 +95,7 @@
   const ranges = (i) => {
     const T = TYPES[typeOf(i)].set, own = UNITS[unitOf(i)].range, set = (o, d) => { o.repMin = d.repMin; o.repMax = d.repMax; };
     set(i, own || T); if (i.back) set(i.back, own || T.back);
+    if (i.mini) i.mini = UNITS[unitOf(i)].mini || T.mini;
   };
   const setUnit = (i, unit) => {
     if (unitOf(i) === unitOf({ unit })) return;
@@ -90,28 +104,31 @@
   };
   // Remplace l'exercice pendant la séance. S'il se compte autrement, la fourchette change ; revenir à l'exercice prévu la rend.
   const swapTo = (i, exId, unit) => {
-    const plan = i.orig || JSON.parse(JSON.stringify({ unit: unitOf(i), repMin: i.repMin, repMax: i.repMax, back: i.back }));
+    const plan = i.orig || JSON.parse(JSON.stringify({ unit: unitOf(i), repMin: i.repMin, repMax: i.repMax, back: i.back, mini: i.mini }));
     i.exId = exId;
     if (exId === i.planned && i.orig) { Object.assign(i, plan); if (!i.unit) delete i.unit; delete i.orig; }
     else if (unitOf(i) !== unitOf({ unit })) { if (!i.orig) i.orig = plan; setUnit(i, unit); }
   };
-  const span = (g) => (g.repMin === g.repMax ? String(g.repMin) : g.repMin + ' à ' + g.repMax);
-  const reps = (g, unit) => span(g) + ' ' + UNITS[unit].short;
+  const span = (g) => (g.amrap ? 'AMRAP' : g.repMin === g.repMax ? String(g.repMin) : g.repMin + ' à ' + g.repMax);
+  const reps = (g, unit) => span(g) + (!g.amrap ? ' ' + UNITS[unit].short : unit ? ' en ' + UNITS[unit].name.toLowerCase() : '');
   const summary = (i) => {
-    const u = unitOf(i), t = typeOf(i), d = canDrop(i) && i.drop ? ` + ${i.drop.n} drop${i.drop.n > 1 ? 's' : ''}` : '';
-    if (t === 'top') return `Top set ${u ? reps(i, u) : span(i)}, puis ${i.sets - 1} × ${u ? reps(i.back, u) : span(i.back)}${d}`;
+    const u = unitOf(i), t = typeOf(i), some = (g) => (u ? reps(g, u) : span(g)), mini = u ? count(i.mini, u) : i.mini, times = (n) => (n > 1 ? n + ' × ' : ''), d = canDrop(i) && i.drop ? ` + ${i.drop.n} drop${i.drop.n > 1 ? 's' : ''}` : '';
+    if (t === 'top') return `Top set ${some(i)}, puis ${i.sets - 1} × ${some(i.back)}${d}`;
+    if (t === 'topmyo') return `Top set ${some(i)}, puis ${times(i.sets - 1)}myo-reps ${some(i.back)} + séries de ${mini}`;
+    if (t === 'myoreps') return `${times(i.sets)}Myo-reps ${some(i)} + séries de ${mini}`;
     if (t === 'restpause') return `Rest-pause ${i.sets} × ${reps(i, u)}`;
     if (t === 'myo') return `Myo match ${i.sets} × ${reps(i, u)}`;
     return `${i.sets} × ${reps(i, u)}${d}`;
   };
 
   // Rôle de la série n (à partir de 0).
-  const role = (i, n) => ({ top: n ? 'back' : 'top', restpause: 'rp', myo: n ? 'match' : 'max' }[typeOf(i)] || '');
+  const role = (i, n) => ({ top: n ? 'back' : 'top', myoreps: 'mini', topmyo: n ? 'mini' : 'top', restpause: 'rp', myo: n ? 'match' : 'max' }[typeOf(i)] || '');
   const goal = (i, n) => {
     const k = role(i, n);
-    if (k === 'back') return { repMin: i.back.repMin, repMax: i.back.repMax };
+    const of = (g) => ({ repMin: g.repMin, repMax: g.repMax, ...(g.amrap && { amrap: true }) });
+    if (i.back && k !== 'top') return of(i.back);
     if (k === 'match' && (i.sets[0].u || '') === unitOf(i)) return { repMin: i.sets[0].r, repMax: i.sets[0].r };
-    return { repMin: i.repMin, repMax: i.repMax };
+    return of(i);
   };
   const dropsFor = (i, n) => (i.drop && ['', 'back'].includes(role(i, n)) && (i.drop.each || n === i.target - 1) ? i.drop.n : 0);
   const openSet = (i) => { const s = i.sets[i.sets.length - 1]; return s && s.open ? s : null; };
@@ -125,18 +142,26 @@
       if (o.drops.length >= dropsFor(i, i.sets.length - 1)) delete o.open;
     } else if (o) {
       o.parts.push(r); o.r = Math.round((o.r + r) * 100) / 100;
-      if (o.r >= goal(i, i.sets.length - 1).repMax) delete o.open;
+      if (o.k === 'mini' ? r < i.mini : o.r >= goal(i, i.sets.length - 1).repMax) delete o.open;
     } else {
       const n = i.sets.length, k = role(i, n), g = goal(i, n), s = { x: i.exId, w, r, at: now };
       if (k) s.k = k;
       if (unitOf(i)) s.u = unitOf(i);
-      if (k === 'rp' || k === 'match') { s.parts = [r]; if (r < g.repMax) s.open = 'pause'; }
+      if (k === 'mini') { s.parts = [r]; s.open = 'pause'; }
+      else if (k === 'rp' || k === 'match') { s.parts = [r]; if (r < g.repMax) s.open = 'pause'; }
       else if (dropsFor(i, n)) { s.drops = []; s.open = 'drop'; }
       i.sets.push(s);
     }
     return i.sets[i.sets.length - 1].open || 'rest';
   };
   const closeSet = (i) => { const o = openSet(i); if (o) { delete o.open; if (o.drops && !o.drops.length) delete o.drops; } };
+  // Corrige des myo-reps, mini-séries comprises. Une dernière mini-série ratée termine la série ; la réussir la rouvre.
+  const fixMini = (i, k, w, parts) => {
+    const s = i.sets[k], missed = (p) => p.length > 1 && p[p.length - 1] < i.mini, was = missed(s.parts);
+    Object.assign(s, { w, parts, r: Math.round(parts.reduce((a, b) => a + b, 0) * 100) / 100 });
+    if (missed(parts)) delete s.open;
+    else if (was && k === i.sets.length - 1) s.open = 'pause';
+  };
 
   // Valeurs proposées : poids et reps de la même série la dernière fois. Sans référence,
   // on part de la série précédente du jour, ou du bas de la fourchette.
@@ -151,17 +176,18 @@
         const k = o.drops.length, prev = k ? o.drops[k - 1] : o, was = (old.drops || [])[k];
         return { w: was ? was.w : lower(prev.w, item.drop.pct), r: was ? was.r : Math.max(1, Math.round(prev.r * 0.6)) };
       }
+      if (o.k === 'mini') return { w: o.w, r: item.mini };
       const left = Math.round((goal(item, at - 1).repMax - o.r) * 100) / 100, was = (old.parts || [])[o.parts.length];
       return { w: o.w, r: Math.max(Math.min(1, left), Math.min(left, was || Math.ceil(o.parts[o.parts.length - 1] / 2))) };
     }
     const k = role(item, at), g = goal(item, at), same = (s) => alike(s) && (s.k || '') === k;
     const prev = today[n - 1], ref = last && same(last.sets[n]) ? last.sets[n] : null;
     let w = prev ? prev.w : ref ? ref.w : n === 0 && last ? last.sets[0].w : null;
-    if (prev && prev.k === 'top' && k === 'back') w = lower(prev.w, item.back.pct);
+    if (prev && prev.k === 'top' && item.back) w = lower(prev.w, item.back.pct);
     // Un myo match refait la première série du jour : il en garde la charge.
     if (k === 'match') return { w, r: Math.min(g.repMax, ref ? (ref.parts || [ref.r])[0] : g.repMax) };
     if (ref) w = ref.w;
-    return { w, r: ref ? (ref.parts ? ref.parts[0] : ref.r) : prev && prev.k === (k || undefined) ? prev.r : g.repMin };
+    return { w, r: ref ? (ref.parts ? ref.parts[0] : ref.r) : prev && prev.k === (k || undefined) ? (prev.parts || [prev.r])[0] : g.repMin };
   };
 
   const newItem = (exId, unit) => {
@@ -189,11 +215,11 @@
     if (b && b.length === 1 && i.duo && b[0].duo === i.duo) b.push(i); else out.push([i]);
     return out;
   }, []);
-  // Aligne l'autre exercice sur celui-ci. Un top set a toujours au moins un back-off.
+  // Aligne l'autre exercice sur celui-ci. Un top set est toujours suivi d'au moins une série.
   const even = (items, i) => {
     const p = partner(items, i);
     if (!p) return;
-    i.sets = p.sets = Math.max(i.sets, [i, p].some((x) => typeOf(x) === 'top') ? 2 : 1); p.rest = i.rest;
+    i.sets = p.sets = Math.max(i.sets, [i, p].some((x) => hasTop(x)) ? 2 : 1); p.rest = i.rest;
   };
   const unpair = (items, i) => { const p = partner(items, i); if (p) delete p.duo; delete i.duo; };
   // Place p juste après i et les lie.
@@ -219,7 +245,7 @@
   const toSessionItem = (it) => ({
     id: uid(), planned: it.exId, exId: it.exId, target: it.sets, repMin: it.repMin, repMax: it.repMax,
     rest: it.rest, note: it.note, alts: [...it.alts], sets: [],
-    ...JSON.parse(JSON.stringify({ type: typeOf(it), unit: it.unit, back: it.back, pause: it.pause, drop: it.drop, duo: it.duo })),
+    ...JSON.parse(JSON.stringify({ type: typeOf(it), unit: it.unit, back: it.back, pause: it.pause, mini: it.mini, amrap: it.amrap, drop: it.drop, duo: it.duo })),
   });
   const newSession = (program, day, now) => ({
     id: uid(), status: 'active', startedAt: now, endedAt: null, note: '',
@@ -283,15 +309,18 @@
 
   // Le commentaire reste personnel : c'est souvent un réglage de machine.
   const toPlan = (i, n) => JSON.parse(JSON.stringify({ id: i.id, n, at: i.at || 0, planned: i.planned, exId: i.exId, target: i.target,
-    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, unit: i.unit, back: i.back, pause: i.pause, drop: i.drop, duo: i.duo }));
+    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, unit: i.unit, back: i.back, pause: i.pause, mini: i.mini, amrap: i.amrap, drop: i.drop, duo: i.duo }));
   // Ce qui vient d'un autre compte est relu champ par champ ; null si inutilisable.
   const fromPlan = (p) => {
     if (!p || !okId(p.id) || !okId(p.exId) || !okId(p.planned)) return null;
     const type = typeOf(p), unit = unitOf(p), T = TYPES[type].set, k = (o, f, d) => Math.round(num((o || {})[f], 1, unit ? 9999 : 100, d));
     const i = { id: p.id, planned: p.planned, exId: p.exId, target: Math.round(num(p.target, 1, 20, 3)), repMin: k(p, 'repMin', 8), repMax: k(p, 'repMax', 12),
       rest: num(p.rest, 0, 900, 120), note: '', alts: (Array.isArray(p.alts) ? p.alts : []).filter(okId), sets: [], type, at: num(p.at, 0, Infinity, 0) };
-    if (T.back) i.back = { repMin: k(p.back, 'repMin', 8), repMax: k(p.back, 'repMax', 12), pct: num((p.back || {}).pct, 5, 60, 15) };
+    if (T.back) i.back = { repMin: k(p.back, 'repMin', T.back.repMin), repMax: k(p.back, 'repMax', T.back.repMax), pct: num((p.back || {}).pct, 5, 60, T.back.pct) };
+    if (T.back && p.back && p.back.amrap) i.back.amrap = true;
+    if (canAmrap(i) && p.amrap) i.amrap = true;
     if (T.pause) i.pause = num(p.pause, 5, 120, T.pause);
+    if (T.mini) i.mini = k(p, 'mini', T.mini);
     if (canDrop(i) && p.drop) i.drop = { n: Math.round(num(p.drop.n, 1, 5, 1)), pct: num(p.drop.pct, 5, 60, 20), each: !!p.drop.each };
     if (okId(p.duo)) i.duo = p.duo;
     if (unit) i.unit = unit;
@@ -333,6 +362,7 @@
           if (clean.unit !== i.unit) {
             setUnit(i, clean.unit); Object.assign(i, { repMin: clean.repMin, repMax: clean.repMax });
             if (i.back && clean.back) i.back = clean.back;
+            if (i.mini && clean.mini) i.mini = clean.mini;
           }
         }
       } else if (!p.off && p.at >= 0 && !(gone[p.id] >= p.at)) { s.items.push(clean); delete gone[p.id]; news.push({ on: p.exId }); }
@@ -356,7 +386,7 @@
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);
