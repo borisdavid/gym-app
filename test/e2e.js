@@ -177,6 +177,33 @@ const OUT = process.argv[2];
   assert.deepEqual((await stored(bid, 'sessions'))[0].items.map((i) => i.sets.map((t) => t.r)), [[10, 9], [11, 10], []]);
   assert.deepEqual(bi.errors, []);
 
+  // Unités : mètres et secondes à la place des reps, et valeurs décimales
+  const un1 = await device(browser, port, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  const nid = await login(un1, 'unites'), lit = (q, re) => un1.textContent(q).then((t) => assert.match(t, re));
+  await act(un1, 'prog-new'); await act(un1, 'prog-empty');
+  await act(un1, 'item-add'); await un1.fill('#q', 'Marche lourde'); await act(un1, 'create');
+  await un1.selectOption('[data-f="i.unit"]', 'm'); await lit('.item.open', /Mètres visés/);
+  await un1.fill('[data-f="i.repMax"]', '150'); await un1.locator('[data-f="i.repMax"]').blur();
+  await lit('.item.open .sum', /^3 × 20 à 150 m, repos 2 min$/);
+  await un1.locator('.item.open').scrollIntoViewIfNeeded(); await shot(un1, '17-unite-programme');
+  await act(un1, 'item-add'); await choose(un1, 'presse a cuisses');
+  await un1.click('[data-tab=seance]'); await act(un1, 'start');
+  await lit('.entry', /Vise 20 à 150 m.*tenir sur 20 à 150 m/s);
+  await un1.fill('#w', '32,25'); await act(un1, 'step', '[data-t=r][data-s="1"]'); await lit('[data-act=validate]', /^Valider 32,25 kg × 25 m$/);
+  await shot(un1, '18-unite-seance');
+  await un1.selectOption('#unit', 's'); await lit('.entry', /Vise 30 à 60 s/); assert.equal(await un1.inputValue('#w'), '32,25', 'le poids tapé reste');
+  await un1.selectOption('#unit', 'm'); await un1.fill('#r', '42.5'); await act(un1, 'validate');
+  await lit('.done', /32,25 kg × 42,5 m/); assert.equal(await un1.locator('#unit').count(), 0);
+  await act(un1, 'swap'); await choose(un1, 'hack'); await lit('.entry', /Vise 8 à 12 reps/); await act(un1, 'undo'); await lit('.entry', /Vise 20 à 40 m/);
+  await act(un1, 'set-edit'); await un1.fill('#r', 'x'); await act(un1, 'validate'); await lit('#toast', /nombre de mètres/);
+  await un1.fill('#r', '40'); await act(un1, 'validate'); await lit('.done', /32,25 kg × 40 m/);
+  await act(un1, 'exos'); await act(un1, 'open', ':has-text("Presse"):visible'); await un1.fill('#w', '100'); await un1.fill('#r', '8,5'); await shot(un1, '18-decimales'); await act(un1, 'validate'); await lit('.done', /100 kg × 8,5/);
+  await act(un1, 'exos'); await act(un1, 'live-add', ':visible'); await choose(un1, 'farmers'); await lit('.entry', /Vise 20 à 40 m/);
+  await act(un1, 'finish'); await act(un1, 'finish-ok'); await un1.waitForSelector('text=soulevés'); await lit('#main', /850 kg soulevés.*32,25 kg × 40 m/s);
+  await un1.waitForTimeout(900); await synced(un1);
+  assert.deepEqual((await stored(nid, 'sessions'))[0].items.map((i) => i.sets.map((t) => [t.w, t.r, t.u])), [[[32.25, 40, 'm']], [[100, 8.5, undefined]], []]);
+  assert.deepEqual(un1.errors, []);
+
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
   const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {
     window.calls = [];
