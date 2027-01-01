@@ -23,7 +23,7 @@
     return n <= 0 ? "aujourd'hui" : n === 1 ? 'hier' : 'il y a ' + n + ' jours';
   };
   const plural = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
-  const reps = (g) => L.span(g) + ' reps';
+  const aim = (g, say) => (g.amrap ? 'AMRAP' : say + ' ' + L.reps(g));
   const prefill = (it, last) => L.prefill(it, last, exo(it.exId).step || 2.5);
   const muscles = (id) => exo(id).muscles.join(', ');
   const plates = (n, total) => '<span class="plates" aria-hidden="true">' +
@@ -128,16 +128,21 @@
   // Titre, objectif et consigne de la série à faire, selon son type.
   const guide = (it) => {
     const o = L.openSet(it), n = o ? it.sets.length - 1 : it.sets.length, k = L.role(it, n), g = L.goal(it, n);
-    const name = k === 'top' ? 'Top set' : k === 'back' ? `Back-off ${n} sur ${it.target - 1}`
+    const top = L.hasTop(it) ? 1 : 0, max = g.amrap ? 'Autant de reps que possible. ' : '';
+    const name = k === 'top' ? 'Top set' : k === 'mini' ? 'Myo-reps' + (it.target - top > 1 ? ` ${n + 1 - top} sur ${it.target - top}` : '')
+      : k === 'back' ? `Back-off ${n} sur ${it.target - 1}`
       : `Série ${n + 1}${n < it.target ? ' sur ' + it.target : ''}`;
     if (o && o.open === 'drop') return { title: `Drop ${o.drops.length + 1} sur ${it.drop.n}`, aim: 'À l’échec', tip: 'Baisse la charge et repars tout de suite.', stop: 'Passer' };
+    if (o && k === 'mini') return { title: 'Mini-série ' + o.parts.length, aim: `Vise ${it.mini} reps`,
+      tip: `${it.pause} s de pause, puis ${it.mini} reps. Recommence jusqu’à ne plus y arriver.`, stop: 'Je n’en fais plus' };
     if (o) return { title: name, aim: `Encore ${g.repMax - o.r} reps`, tip: `Déjà ${o.r} sur ${g.repMax}. Pause de ${it.pause} s, puis continue.`, stop: 'J’arrête cette série ici' };
-    if (k === 'top') return { title: name, aim: 'Vise ' + reps(g), tip: 'Ta série la plus lourde.' };
-    if (k === 'back') return { title: name, aim: 'Vise ' + reps(g), tip: 'Plus léger, plus de reps.' };
-    if (k === 'rp') return { title: name, aim: 'Total ' + reps(g), tip: `Quand tu bloques, valide : ${it.pause} s de pause, puis tu continues.` };
-    if (k === 'max') return { title: name, aim: 'Vise ' + reps(g), tip: 'Au maximum : RPE 9 à 10.' };
+    if (k === 'top') return { title: name, aim: aim(g, 'Vise'), tip: max + 'Ta série la plus lourde.' };
+    if (k === 'back') return { title: name, aim: aim(g, 'Vise'), tip: max || 'Plus léger, plus de reps.' };
+    if (k === 'mini') return { title: name, aim: aim(g, 'Vise'), tip: `${max}Ensuite, des mini-séries de ${it.mini} avec ${it.pause} s de pause.` };
+    if (k === 'rp') return { title: name, aim: aim(g, 'Total'), tip: `Quand tu bloques, valide : ${it.pause} s de pause, puis tu continues.` };
+    if (k === 'max') return { title: name, aim: aim(g, 'Vise'), tip: 'Au maximum : RPE 9 à 10.' };
     if (k === 'match') return { title: name, aim: `Refais ${g.repMax} reps`, tip: `Si tu bloques, valide : ${it.pause} s de pause, puis tu continues.` };
-    return { title: name, aim: 'Vise ' + reps(g), tip: '' };
+    return { title: name, aim: aim(g, 'Vise'), tip: max };
   };
 
   const sayDraft = () => {
@@ -152,13 +157,16 @@
     if (!ui.draft || ui.draft.key !== key) {
       const v = k < 0 ? prefill(it, last) : it.sets[k];
       ui.draft = { key, w: fmt(v.w), r: fmt(v.r) };
+      if (k >= 0 && v.k === 'mini' && v.parts) v.parts.forEach((r, n) => { ui.draft[n ? 'mini' + n : 'r'] = fmt(r); });
     }
+    const minis = k >= 0 && it.sets[k].k === 'mini' && it.sets[k].parts ? it.sets[k].parts.slice(1) : [];
     const g = k < 0 ? guide(it) : { title: 'Corriger la série ' + (k + 1), aim: '', tip: '' };
     // Bi-set : dire quoi enchaîner, avant la première série comme avant la seconde.
     const mate = k < 0 && !o && L.partner(s.items, it), late = mate ? mate.sets.length - it.sets.length : 0;
     const link = !mate ? '' : late > 0 ? 'Enchaîne tout de suite, sans repos.' : late === 0 && !L.isFull(mate) ? `Puis ${exo(mate.exId).name}, sans repos.` : '';
-    const ref = k < 0 && !o && last && last.sets[it.sets.filter((x) => x.x === it.exId).length];
-    const first = k < 0 && !last && !it.sets.length && `Première fois : prends un poids que tu peux soulever ${L.span(it)} fois.`;
+    const nth = it.sets.filter((x) => x.x === it.exId).length, was = k < 0 && last && last.sets[o ? nth - 1 : nth];
+    const ref = was && (!o || (o.k === 'mini' && was.k === 'mini')) ? was : null;
+    const first = k < 0 && !last && !it.sets.length && (it.amrap ? 'Première fois : choisis ta charge, ou laisse vide au poids du corps.' : `Première fois : prends un poids que tu peux soulever ${L.span(it)} fois.`);
     const f = (id, label, val) => `<label for="${id}">${label}</label><div class="step"><button data-act="step" data-t="${id}" data-s="-1" aria-label="Moins, ${label}">−</button>
       <input id="${id}" data-f="draft" inputmode="${id === 'w' ? 'decimal' : 'numeric'}" autocomplete="off" value="${esc(val)}" ${id === 'w' ? 'placeholder="0"' : ''}>
       <button data-act="step" data-t="${id}" data-s="1" aria-label="Plus, ${label}">+</button></div>`;
@@ -167,6 +175,7 @@
     return `<div class="entry"><div class="row"><h2 class="grow">${g.title}</h2><span class="target">${g.aim}</span></div>
       ${[g.tip, link, ref ? 'Dernière fois : ' + L.fmtSet(ref) : first].filter(Boolean).map((t) => `<p class="soft">${esc(t)}</p>`).join('')}
       ${same ? '' : f('w', 'Poids en kg', ui.draft.w)}${f('r', same ? 'Reps depuis la pause' : 'Répétitions', ui.draft.r)}
+      ${minis.length ? `<span class="soft sm">Mini-séries</span><div class="minis">${minis.map((_, n) => `<input id="mini${n + 1}" data-f="draft" inputmode="numeric" autocomplete="off" value="${esc(ui.draft['mini' + (n + 1)])}" aria-label="Mini-série ${n + 1}">`).join('')}</div>` : ''}
       <button class="pri big" data-act="validate" data-k="${k}">${k < 0 ? esc(sayDraft()) : 'Enregistrer'}</button>
       ${g.stop ? `<button class="txt" data-act="set-stop" style="margin-top:8px">${g.stop}</button>` : ''}
       ${k < 0 ? '' : `<div class="row" style="margin-top:8px"><button class="txt" data-act="set-del" data-k="${k}">Supprimer la série</button><button class="txt" data-act="set-cancel">Fermer</button></div>`}</div>`;
@@ -207,14 +216,20 @@
     const n = (f, label) => `<input id="${f}-${i.id}" data-f="i.${f}" inputmode="numeric" autocomplete="off" value="${get(f)}" aria-label="${label}">`;
     const pickOne = (f, label, list, say) => `<label>${label}<select id="${f}-${i.id}" data-f="i.${f}">${[...new Set([...list, get(f)])].sort((a, b) => a - b)
       .map((v) => `<option value="${v}" ${v === get(f) ? 'selected' : ''}>${say(v)}</option>`).join('')}</select></label>`;
-    const range = (label, pre = '') => `<div><span class="soft sm">${label}</span><div class="range">${n(pre + 'repMin', label + ', minimum')}<span>à</span>${n(pre + 'repMax', label + ', maximum')}</div></div>`;
+    const range = (label, pre = '') => {
+      const on = (pre ? i.back : i).amrap;
+      return `<div><span class="soft sm">${label}</span><div class="range">${on ? '<b class="max">Max de reps</b>'
+        : `${n(pre + 'repMin', label + ', minimum')}<span>à</span>${n(pre + 'repMax', label + ', maximum')}`}</div>
+        ${L.canAmrap(i) ? `<label class="check"><input type="checkbox" id="${pre}amrap-${i.id}" data-f="i.${pre}amrap" ${on ? 'checked' : ''}>AMRAP</label>` : ''}</div>`;
+    };
     const rest = pickOne('rest', 'Repos', [0, 30, 45, 60, 90, 120, 150, 180, 240, 300], (r) => (r ? L.fmtRest(r) : 'Aucun'));
     const pct = (v) => '−' + v + ' %';
-    const fields = t === 'top'
-      ? `<div class="nums two">${range('Top set, reps')}${rest}</div><div class="nums">${n2()}${range('Back-off, reps', 'back.')}${pickOne('back.pct', 'Charge', [5, 10, 15, 20, 25, 30], pct)}</div>`
-      : `<div class="nums"><label>Séries${n('sets', 'Séries')}</label>${range({ restpause: 'Reps au total', myo: 'Reps, 1re série' }[t] || 'Reps visées')}${rest}</div>
-        ${i.pause ? `<div class="nums two">${pickOne('pause', 'Pause dans la série', t === 'myo' ? [5, 10, 15, 20, 25, 30] : [15, 20, 30, 35, 40, 45, 60], (v) => v + ' s')}</div>` : ''}`;
-    function n2() { return `<label>Back-off<input id="backs-${i.id}" data-f="i.backs" inputmode="numeric" autocomplete="off" value="${i.sets - 1}" aria-label="Nombre de séries back-off"></label>`; }
+    const mini = i.mini ? `<div class="nums two"><label>Reps par mini-série${n('mini', 'Reps par mini-série')}</label>${pickOne('pause', 'Pause entre elles', [5, 10, 15, 20, 25, 30], (v) => v + ' s')}</div>` : '';
+    const fields = L.hasTop(i)
+      ? `<div class="nums two">${range('Top set, reps')}${rest}</div><div class="nums">${n2()}${range(t === 'topmyo' ? 'Myo-reps, 1re série' : 'Back-off, reps', 'back.')}${pickOne('back.pct', 'Charge', [5, 10, 15, 20, 25, 30, 35, 40], pct)}</div>${mini}`
+      : `<div class="nums"><label>Séries${n('sets', 'Séries')}</label>${range({ restpause: 'Reps au total', myo: 'Reps, 1re série', myoreps: 'Reps, 1re série' }[t] || 'Reps visées')}${rest}</div>
+        ${mini || (i.pause ? `<div class="nums two">${pickOne('pause', 'Pause dans la série', t === 'myo' ? [5, 10, 15, 20, 25, 30] : [15, 20, 30, 35, 40, 45, 60], (v) => v + ' s')}</div>` : '')}`;
+    function n2() { return `<label>${t === 'topmyo' ? 'Myo-reps' : 'Back-off'}<input id="backs-${i.id}" data-f="i.backs" inputmode="numeric" autocomplete="off" value="${i.sets - 1}" aria-label="Nombre de séries ${t === 'topmyo' ? 'de myo-reps' : 'back-off'}"></label>`; }
     const d = L.canDrop(i) ? `<div class="nums two"><label>Drop set<select id="dropn-${i.id}" data-f="i.dropn">${[0, 1, 2, 3, 4, 5].map((v) =>
         `<option value="${v}" ${v === (i.drop ? i.drop.n : 0) ? 'selected' : ''}>${v ? plural(v, 'baisse') : 'Sans'}</option>`).join('')}</select></label>
       ${i.drop ? `${pickOne('drop.pct', 'Charge à chaque baisse', [10, 15, 20, 25, 30, 40], pct)}</div>
@@ -544,7 +559,13 @@
       const k = +b.dataset.k, s = L.active(D.sessions), it = current(s);
       if (document.activeElement) document.activeElement.blur();
       if (k >= 0) {
+        const t = it.sets[k], minis = [...document.querySelectorAll('.minis input')].map((el) => {
+          const v = el.value.trim() === '' ? 0 : L.parseNum(el.value), ok = Number.isInteger(v);
+          el.classList.toggle('bad', !ok); return ok ? v : null;
+        });
+        if (minis.includes(null)) return toast('Indique un nombre entier de répétitions.');
         ui.edit = null; ui.draft = null; ui.open = it.id;
+        if (t.k === 'mini' && t.parts) return editLive((i) => L.fixMini(i, k, w, [r, ...minis.filter(Boolean)]));
         return editLive((i) => { const t = i.sets[k]; if (t.r !== r && t.parts) { if (t.open) t.parts = [r]; else delete t.parts; } Object.assign(t, { w, r }); });
       }
       try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ }
@@ -662,10 +683,12 @@
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
-  const LIMITS = { sets: [1, 20], backs: [1, 19], repMin: [1, 100], repMax: [1, 100], rest: [0, 900], pause: [5, 120], pct: [5, 60], dropn: [0, 5], dropeach: [0, 1] };
+  const LIMITS = { sets: [1, 20], backs: [1, 19], repMin: [1, 100], repMax: [1, 100], mini: [1, 100], rest: [0, 900], pause: [5, 120], pct: [5, 60], dropn: [0, 5], dropeach: [0, 1] };
   const setField = (o, path, v) => { const ks = path.split('.'), k = ks.pop(); ks.reduce((x, y) => x[y], o)[k] = v; };
   // Ces choix changent les réglages affichés.
+  const amrap = (o, v) => { if (v) o.amrap = true; else delete o.amrap; };
   const SHAPE = {
+    amrap, 'back.amrap': (i, v) => amrap(i.back, v),
     // Dans un bi-set, le nombre de séries et le repos restent ceux des deux exercices.
     type: (i, v, items) => { const { sets, rest } = i; L.setType(i, v); if (L.partner(items, i)) { Object.assign(i, { sets, rest }); L.even(items, i); } },
     duo: (i, v, items) => { if (v) L.pair(items, i, items.find((x) => x.id === v)); else L.unpair(items, i); },
@@ -683,7 +706,7 @@
     if (f === 'draft') { ui.draft[el.id] = el.value; el.classList.remove('bad'); relabel(); return saveUi(); }
     if (!f || !prog()) return;
     const k = f[0], name = f.slice(2), { d, i } = at(el), lim = LIMITS[name.split('.').pop()];
-    let v = el.value;
+    let v = el.type === 'checkbox' ? el.checked : el.value;
     if (lim) {
       v = L.parseNum(v);
       const ok = Number.isInteger(v) && v >= lim[0] && v <= lim[1];
@@ -709,12 +732,12 @@
       return;
     }
     const el = e.target, name = (el.dataset.f || '').slice(2);
-    if (el.tagName !== 'INPUT' || !/^(sets|backs|(back\.)?rep(Min|Max))$/.test(name) || !prog()) return;
+    if (el.tagName !== 'INPUT' || !/^(sets|backs|mini|(back\.)?rep(Min|Max))$/.test(name) || !prog()) return;
     const { d, i } = at(el), path = name.startsWith('back.') ? 'back' : null, side = (it) => (path ? it.back : it);
     const t = side(prog().days[d].items[i]);
     if (t.repMin > t.repMax) change('programs', prog(), (p) => { const x = side(p.days[d].items[i]); if (name.endsWith('repMin')) x.repMax = x.repMin; else x.repMin = x.repMax; }, true);
     const it = prog().days[d].items[i], box = el.closest('.item');
-    for (const inp of box.querySelectorAll('input[data-f]')) {
+    for (const inp of box.querySelectorAll('input[data-f][inputmode]')) {
       const f = inp.dataset.f.slice(2);
       inp.value = f === 'backs' ? it.sets - 1 : f.split('.').reduce((o, k) => o[k], it); inp.classList.remove('bad');
     }

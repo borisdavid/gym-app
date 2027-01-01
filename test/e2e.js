@@ -177,6 +177,37 @@ const OUT = process.argv[2];
   assert.deepEqual((await stored(bid, 'sessions'))[0].items.map((i) => i.sets.map((t) => t.r)), [[10, 9], [11, 10], []]);
   assert.deepEqual(bi.errors, []);
 
+  // Myo-reps et AMRAP : réglés dans le programme, puis des mini-séries jusqu'à en rater une
+  const my = await device(browser, port, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const myid = await login(my, 'myoreps'), voit = async (q, re) => assert.match(await my.textContent(q), re);
+  await act(my, 'prog-new'); await act(my, 'prog-empty');
+  const plus = async (q, type) => { await act(my, 'item-add'); await choose(my, q); await my.selectOption('[data-f="i.type"]', type); };
+  await plus('developpe couche barre', 'topmyo'); await voit('.item.open .sum', /Top set 5 à 8, puis myo-reps 12 à 20 \+ séries de 8/);
+  await my.locator('.item.open').scrollIntoViewIfNeeded(); await shot(my, '17-topmyo-programme');
+  await plus('pec deck', 'myoreps'); await my.selectOption('[data-f="i.pause"]', '20'); await my.fill('[data-f="i.mini"]', '6');
+  await my.fill('[data-f="i.mini"]', ''); await my.locator('[data-f="i.mini"]').blur(); assert.equal(await my.inputValue('[data-f="i.mini"]'), '6');
+  await voit('.item.open .sum', /Myo-reps 12 à 20 \+ séries de 6/); await shot(my, '17-myoreps-programme');
+  await plus('squat barre', 'straight'); await my.check('[data-f="i.amrap"]'); await voit('.item.open .sum', /3 × AMRAP/);
+  assert.equal(await my.locator('[data-f="i.repMin"]').count(), 0); await my.fill('[data-f="i.sets"]', '1');
+  await my.locator('[data-f="i.sets"]').blur(); assert.equal(await my.isChecked('[data-f="i.amrap"]'), true); await shot(my, '17-amrap-programme');
+  await my.click('[data-tab=seance]'); await my.waitForSelector('.hero'); await shot(my, '17-myo-accueil'); await act(my, 'start');
+  const fait = async (r, w) => { if (w) await my.fill('#w', w); if (r) await my.fill('#r', String(r)); await act(my, 'validate'); };
+  const reste = () => my.textContent('#rest');
+  await fait(6, '100'); await voit('.entry', /Myo-reps.*Vise 12 à 20 reps/s); assert.equal(await my.inputValue('#w'), '75'); await shot(my, '18-myo-1');
+  await fait(14); await voit('.entry', /Mini-série 1.*Vise 8 reps.*15 s de pause/s); assert.match(await reste(), /Pause.*0:1[45]/s);
+  assert.equal(await my.inputValue('#r'), '8'); await shot(my, '18-myo-2'); await fait(); await voit('.entry', /Mini-série 2/);
+  await my.reload(); await my.waitForSelector('.entry'); await fait(); await shot(my, '18-myo-3');
+  await act(my, 'set-edit', ' >> nth=1'); await shot(my, '18-myo-corriger'); await my.fill('#mini2', '7'); await act(my, 'validate');
+  await voit('section', /75 kg × 14, puis 8\+7.*Exercice terminé/s); await act(my, 'open', '.pri');
+  await voit('h1', /Pec deck/); await fait(15, '40'); assert.match(await reste(), /Pause.*0:(20|19)/s); await fait(6); await act(my, 'set-stop');
+  await voit('h1', /Squat/); await voit('.entry', /AMRAP.*Autant de reps que possible/s); await shot(my, '18-amrap'); await fait(23, '60');
+  await act(my, 'finish'); await act(my, 'finish-ok'); await my.waitForSelector('text=soulevés'); await shot(my, '18-myo-detail');
+  await my.waitForTimeout(900); await synced(my);
+  assert.deepEqual((await stored(myid, 'sessions'))[0].items.map((i) => i.sets.map((t) => [t.r, t.parts || 0, !!t.open])),
+    [[[6, 0, false], [29, [14, 8, 7], false]], [[21, [15, 6], false]], [[23, 0, false]]]);
+  await my.click('[data-tab=seance]'); await act(my, 'start'); await fait(6); await fait(); await voit('.entry', /Mini-série 1.*Dernière fois : 75 kg × 14, puis 8\+7/s);
+  assert.deepEqual(my.errors, []);
+
   // Dans l'appli Android : le téléphone est prévenu du repos, et l'écran reste allumé
   const apk = await device(browser, port, { viewport: { width: 390, height: 844 } }, () => {
     window.calls = [];

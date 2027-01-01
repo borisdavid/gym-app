@@ -290,3 +290,39 @@ test('équipe : où en est le partenaire', () => {
   b.sets = [4, 5, 6].map((k) => ({ x: 'b', w: 20, r: 9, at: k }));
   assert.equal(at(a.id).end, true);
 });
+
+/* myo-reps et AMRAP */
+test('myo-reps : des mini-séries jusqu’à en rater une, ou arrêt choisi', () => {
+  const i = live('myoreps', { sets: 2 }), did = (r) => L.record(i, { w: 40, r }, 1);
+  assert.equal(did(25), 'pause', 'même au-delà de la fourchette'); assert.deepEqual(L.prefill(i, null), { w: 40, r: 8 });
+  assert.equal(did(8), 'pause'); assert.equal(did(9), 'pause'); assert.equal(did(5), 'rest');
+  assert.equal(L.fmtSet(i.sets[0]), '40 kg × 25, puis 8+9+5'); assert.equal(i.sets[0].r, 47);
+  assert.deepEqual(L.prefill(i, null), { w: 40, r: 25 }, 'la suivante repart de la série longue');
+  did(15); L.closeSet(i); assert.equal(L.fmtSet(i.sets[1]), '40 kg × 15'); assert.ok(L.isFull(i));
+});
+test('myo-reps après le top set : plus léger, puis les valeurs de la dernière fois', () => {
+  const i = live('topmyo', { mini: 6 });
+  assert.equal(L.record(i, { w: 100, r: 6 }, 1), 'rest'); assert.deepEqual(L.prefill(i, null), { w: 75, r: 12 });
+  assert.equal(L.prefill(i, { sets: [{ x: 'p', w: 100, r: 6, k: 'top' }, { x: 'p', w: 85, r: 9, k: 'back' }] }).w, 75, 'un back-off ne sert pas de référence');
+  L.record(i, { w: 70, r: 14 }, 2); assert.equal(L.record(i, { w: 70, r: 6 }, 3), 'pause'); assert.equal(L.record(i, { w: 70, r: 4 }, 4), 'rest');
+  assert.ok(L.isFull(i));
+  const j = live('topmyo'); L.record(j, { w: 100, r: 6 }, 1); assert.deepEqual(L.prefill(j, { sets: i.sets }), { w: 70, r: 14 });
+});
+test('myo-reps : corriger une mini-série termine ou rouvre la série', () => {
+  const i = live('myoreps'); for (const r of [15, 8, 8]) L.record(i, { w: 40, r }, 1);
+  L.fixMini(i, 0, 42.5, [15, 8, 6]); assert.ok(L.isFull(i)); assert.deepEqual([i.sets[0].w, i.sets[0].r], [42.5, 29]);
+  L.fixMini(i, 0, 42.5, [15, 8, 8]); assert.ok(L.openSet(i));
+  L.closeSet(i); L.fixMini(i, 0, 40, [16, 8, 8]); assert.ok(L.isFull(i), 'un arrêt choisi reste un arrêt');
+});
+test('AMRAP remplace la fourchette, sauf en rest-pause', () => {
+  const i = L.newItem('p'); i.amrap = true; assert.equal(L.summary(i), '3 × AMRAP');
+  const s = L.toSessionItem(i); assert.equal(L.goal(s, 0).amrap, true); assert.equal(L.record(s, { w: 0, r: 31 }, 1), 'rest');
+  L.setType(i, 'top'); assert.ok(!i.amrap); i.back.amrap = true; assert.equal(L.summary(i), 'Top set 5 à 8, puis 2 × AMRAP');
+  const t = L.toSessionItem(i); assert.deepEqual([L.goal(t, 0).amrap, L.goal(t, 1).amrap], [undefined, true]);
+});
+test('myo-reps et AMRAP : transmis à l’équipe, relus champ par champ', () => {
+  const i = live('topmyo', { mini: 6, pause: 20, amrap: true }); i.back.amrap = true;
+  const { note, sets, at, ...got } = L.fromPlan(L.toPlan(i, 0)), { note: _, sets: __, ...want } = i; assert.deepEqual(got, want);
+  const bad = L.fromPlan({ ...L.toPlan(i, 0), mini: '<b>', back: null, amrap: 'x', type: 'restpause' }); assert.deepEqual([bad.mini, bad.amrap], [undefined, undefined]);
+  assert.equal(L.fromPlan({ ...L.toPlan(i, 0), mini: '<b>' }).mini, 8);
+});

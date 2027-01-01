@@ -23,7 +23,8 @@ Sous `users/<uid>/`, trois collections, un document par élément, chacun avec `
   Les valeurs proposées sont celles de la dernière fois dans la même séance du même programme (`lastPerf`).
 
 Types de séries (`TYPES` dans `logic.js`) : un exercice de programme porte `type` (`straight` si absent, `top`,
-`restpause`, `myo`), puis `back` (back-off), `pause` (secondes) et `drop` selon le type. Une série faite note son rôle
+`myoreps`, `topmyo`, `restpause`, `myo`), puis `back` (back-off, ou myo-reps après le top set), `pause` (secondes), `mini`
+(reps des mini-séries) et `drop` selon le type. `amrap`, sur l'exercice ou sur `back`, remplace la fourchette de reps. Une série faite note son rôle
 (`k`), ses morceaux séparés par des pauses (`parts`, dont `r` est le total) et ses baisses de charge (`drops`).
 
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
