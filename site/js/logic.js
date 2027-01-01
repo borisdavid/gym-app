@@ -16,6 +16,11 @@
   const fmt = (n) => (n == null ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
   const fmtRest = (s) => (s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) : ''));
   const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  // Chrono de la séance. Une séance rouverte garde sa durée d'origine, comme dans l'historique.
+  const elapsed = (s, now) => {
+    const t = Math.max(0, Math.floor(((s.endedAt || now) - s.startedAt) / 1000)), h = Math.floor(t / 3600);
+    return h ? h + ':' + clock(t % 3600).padStart(5, '0') : clock(t);
+  };
   /* Ce qu'on compte à la place des reps : unit sur l'exercice, u sur chaque série faite (absents : des reps).
      Le nombre reste dans r, repMin et repMax ; range est la fourchette de départ, inc le pas des boutons. */
   const UNITS = {
@@ -262,6 +267,7 @@
     const p = partner(items, i);
     if (!p) return;
     i.sets = p.sets = Math.max(i.sets, [i, p].some((x) => hasTop(x)) ? 2 : 1); p.rest = i.rest;
+    if (i.warm == null) delete p.warm; else p.warm = i.warm;
   };
   const unpair = (items, i) => { const p = partner(items, i); if (p) delete p.duo; delete i.duo; };
   // Place p juste après i et les lie.
@@ -284,10 +290,55 @@
     if (p && !isFull(p)) return { item: p, chain: p.sets.length < i.sets.length };
     return { item: isFull(i) ? nextItem(items, i.id) : i, chain: false };
   };
+  /* Étapes de la séance, pour savoir où passe le temps : log = [{ k, at, until, i, x, n }].
+     k : find (trouver la machine), warm (échauffement), set (série), rest (repos ou pause), end (tout est fait).
+     Chaque étape dure jusqu'à la suivante. Un échauffement ou un repos s'arrête de lui-même à until :
+     la série n est alors considérée comme commencée, sans rien toucher. */
+  const WARM = 120; // secondes, si l'exercice ne dit rien
+  const warmOf = (i) => (i.warm == null ? WARM : i.warm);
+  // L'échauffement se fait avant la première série de l'exercice, ou du bi-set entier.
+  const isNew = (items, i) => { const p = partner(items, i); return !i.sets.length && !(p && p.sets.length); };
+  const mark = (s, k, i, now, secs) => {
+    if (s.endedAt) return; // séance rouverte pour correction : ses temps ne bougent plus
+    s.log = s.log || [];
+    s.log.push({ k, at: now, ...(secs && { until: now + Math.round(secs * 1000) }), ...(i && { i: i.id, x: i.exId, n: i.sets.length + (openSet(i) ? 0 : 1) }) });
+  };
+  // La série commence maintenant : avant la fin du repos, ou après l'avoir laissé filer.
+  const startSet = (s, i, now) => {
+    const last = (s.log || [])[(s.log || []).length - 1];
+    if (last && last.until && !s.endedAt) last.until = Math.max(last.until, now);
+    mark(s, 'set', i, now);
+  };
+  const spans = (s, now) => {
+    const log = s.log || [], stop = s.endedAt || now, out = [];
+    log.forEach((p, k) => {
+      const end = Math.max(p.at, k + 1 < log.length ? log[k + 1].at : stop), cut = p.until ? Math.min(end, p.until) : end;
+      out.push({ k: p.k, i: p.i, x: p.x, n: p.n, at: p.at, ms: cut - p.at });
+      if (end > cut) out.push({ k: 'set', i: p.i, x: p.x, n: p.n, at: cut, ms: end - cut });
+    });
+    return out;
+  };
+  // Étape en cours ; une série reprise après une pause compte depuis son début, pauses exclues.
+  const phase = (s, now) => {
+    const all = spans(s, now), p = all[all.length - 1];
+    return p && { ...p, ms: p.k === 'set' ? all.filter((q) => q.k === 'set' && q.i === p.i && q.n === p.n).reduce((t, q) => t + q.ms, 0) : p.ms };
+  };
+  // Bilan : total par étape, puis le détail par exercice dans l'ordre où ils ont été faits.
+  const times = (s) => {
+    const total = { find: 0, warm: 0, set: 0, rest: 0 }, by = new Map();
+    for (const p of spans(s, s.endedAt || s.startedAt)) {
+      if (!(p.k in total) || p.ms < 1000) continue;
+      total[p.k] += p.ms;
+      if (!by.has(p.x)) by.set(p.x, { x: p.x, find: [], warm: [], set: [], rest: [] });
+      const list = by.get(p.x)[p.k], same = p.k === 'set' && list.find((q) => q.i === p.i && q.n === p.n);
+      if (same) same.ms += p.ms; else list.push({ i: p.i, n: p.n, ms: p.ms });
+    }
+    return { total, items: [...by.values()] };
+  };
   const toSessionItem = (it) => ({
     id: uid(), planned: it.exId, exId: it.exId, target: it.sets, repMin: it.repMin, repMax: it.repMax,
     rest: it.rest, note: it.note, alts: [...it.alts], sets: [],
-    ...JSON.parse(JSON.stringify({ type: typeOf(it), unit: it.unit, back: it.back, pause: it.pause, mini: it.mini, amrap: it.amrap, drop: it.drop, duo: it.duo })),
+    ...JSON.parse(JSON.stringify({ type: typeOf(it), warm: it.warm, unit: it.unit, back: it.back, pause: it.pause, mini: it.mini, amrap: it.amrap, drop: it.drop, duo: it.duo })),
   });
   const newSession = (program, day, now) => ({
     id: uid(), status: 'active', startedAt: now, endedAt: null, note: '',
@@ -351,7 +402,7 @@
 
   // Le commentaire reste personnel : c'est souvent un réglage de machine.
   const toPlan = (i, n) => JSON.parse(JSON.stringify({ id: i.id, n, at: i.at || 0, planned: i.planned, exId: i.exId, target: i.target,
-    repMin: i.repMin, repMax: i.repMax, rest: i.rest, alts: i.alts, type: i.type, unit: i.unit, back: i.back, pause: i.pause, mini: i.mini, amrap: i.amrap, drop: i.drop, duo: i.duo }));
+    repMin: i.repMin, repMax: i.repMax, rest: i.rest, warm: i.warm, alts: i.alts, type: i.type, unit: i.unit, back: i.back, pause: i.pause, mini: i.mini, amrap: i.amrap, drop: i.drop, duo: i.duo }));
   // Ce qui vient d'un autre compte est relu champ par champ ; null si inutilisable.
   const fromPlan = (p) => {
     if (!p || !okId(p.id) || !okId(p.exId) || !okId(p.planned)) return null;
@@ -366,6 +417,7 @@
     if (canDrop(i) && p.drop) i.drop = { n: Math.round(num(p.drop.n, 1, 5, 1)), pct: num(p.drop.pct, 5, 60, 20), each: !!p.drop.each };
     if (okId(p.duo)) i.duo = p.duo;
     if (unit) i.unit = unit;
+    if (p.warm != null) i.warm = num(p.warm, 0, 900, WARM);
     return i;
   };
   const fromExo = (e) => (e && okId(e.id) && typeof e.name === 'string' && e.name.trim() ? { id: e.id, name: e.name.slice(0, 80),
@@ -428,7 +480,7 @@
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

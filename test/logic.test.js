@@ -409,3 +409,45 @@ test('sans machine précisée, rien ne change ; la nommer reprend les valeurs d�
   s.items.push({ sets: [], machines: { p: 'x' } }); L.setPlace(s, ''); assert.ok(!('place' in s) && !s.items[1].machines);
   assert.ok(!/Poulie|Autre/.test(JSON.stringify([L.toMate(s, 'B'), L.toPlan(i, 0)])), 'reste personnel en équipe');
 });
+
+test('chrono de séance : minutes, heures, séance rouverte', () => {
+  const at = (sec, extra) => L.elapsed({ startedAt: 1000, endedAt: null, ...extra }, 1000 + sec * 1000);
+  assert.equal(at(0), '0:00');
+  assert.equal(at(754), '12:34');
+  assert.equal(at(3600 + 65), '1:01:05');
+  assert.equal(at(-5), '0:00', 'horloges décalées entre deux appareils');
+  assert.equal(at(90000, { endedAt: 1000 + 1800e3 }), '30:00', 'rouverte le lendemain : durée inchangée');
+});
+
+test('étapes : machine, échauffement, séries et repos mesurés sans geste superflu', () => {
+  const i = { id: 'i', exId: 'a', sets: [] }, s = { startedAt: 0, endedAt: null, items: [i] }, S = (n) => n * 1000;
+  assert.equal(L.phase(s, 0), undefined);
+  L.mark(s, 'find', i, 0);
+  L.mark(s, 'warm', i, S(40), 120);
+  assert.equal(L.phase(s, S(100)).k, 'warm');
+  assert.deepEqual([L.phase(s, S(170)).k, L.phase(s, S(170)).ms], ['set', S(10)], 'l’échauffement fini, la série 1 commence');
+  i.sets.push({ x: 'a', r: 10 }); L.mark(s, 'rest', i, S(200), 90);
+  L.startSet(s, i, S(310)); // repos prolongé de 20 s, puis « Je commence »
+  i.sets.push({ x: 'a', r: 5, open: 'pause' }); L.mark(s, 'rest', i, S(340), 15);
+  assert.equal(L.phase(s, S(365)).ms, S(40), 'la série reprise garde son temps, sans la pause');
+  i.sets[1] = { x: 'a', r: 8 }; L.mark(s, 'end', null, S(365));
+  s.endedAt = S(400);
+  const t = L.times(s), ms = (l) => l.map((x) => x.ms / 1000);
+  assert.deepEqual(t.total, { find: S(40), warm: S(120), set: S(80), rest: S(125) });
+  assert.deepEqual([t.items.length, ms(t.items[0].set), ms(t.items[0].rest)], [1, [40, 40], [110, 15]]);
+  L.mark(s, 'set', i, S(999)); assert.equal(s.log.length, 6, 'séance rouverte : les temps ne bougent plus');
+  assert.deepEqual(L.times({ startedAt: 0, endedAt: 9 }).items, [], 'séances d’avant');
+});
+
+test('échauffement : 2 min par défaut, une fois par exercice ou par bi-set, partagé en équipe', () => {
+  const a = { ...L.newItem('a'), sets: 3 }, b = L.newItem('b'), list = [a, b];
+  assert.equal(L.warmOf(a), 120);
+  a.warm = 0; L.pair(list, a, b); assert.equal(b.warm, 0);
+  const [x, y] = list.map(L.toSessionItem);
+  assert.equal(L.warmOf(x), 0);
+  y.duo = x.duo = 'd'; assert.ok(L.isNew([x, y], y));
+  x.sets.push({ x: 'a', r: 1 }); assert.ok(!L.isNew([x, y], y));
+  assert.equal(L.fromPlan(L.toPlan({ ...x, warm: 300 }, 0)).warm, 300);
+  assert.equal(L.fromPlan({ ...L.toPlan(x, 0), warm: 1e9 }).warm, 900);
+  assert.ok(!('warm' in L.fromPlan(L.toPlan(L.toSessionItem(L.newItem('c')), 0))));
+});

@@ -63,6 +63,8 @@ label>input,label>textarea,label>select{margin-top:4px}
 
 /* séance */
 .live{display:grid;gap:18px;padding-top:18px}
+.name-live{display:block}
+#elapsed{font:700 30px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
 .exos{display:none}
 .exos button,.exolist button,.duo.two button{display:block;width:100%;text-align:left;padding:8px 12px}
 .exolist{display:grid;gap:8px;margin-top:14px}
@@ -84,6 +86,14 @@ label>input,label>textarea,label>select{margin-top:4px}
 .step input{font:700 40px/1 "Barlow Condensed",sans-serif;text-align:center;height:64px;padding:4px}
 .step button{font-size:30px;padding:0}
 .bad{border-color:var(--redtext)!important;outline:2px solid var(--redtext)}
+
+/* bilan des temps : une couleur par étape */
+.times{margin-top:28px}.times dl{margin:10px 0 0}.times dl>div{display:flex;justify-content:space-between;gap:16px;padding:5px 0}
+.times dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.times h3{margin-top:14px}.times details dd{font-weight:400}
+.split{display:flex;gap:2px;height:16px;margin-top:12px;border-radius:4px;overflow:hidden}.split i{min-width:3px;background:var(--c)}
+.times dl>[class] dt::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;background:var(--c)}
+.t-find{--c:light-dark(#8a7f7c,#8f8481)}.t-warm{--c:var(--yellow)}.t-set{--c:light-dark(#b81d2c,#e04a56)}.t-rest{--c:light-dark(#1c54b2,#4c86e8)}.t-else{--c:var(--line)}
 
 /* bi-set : une barre relie les deux exercices */
 .duo{border-left:4px solid var(--yellow);padding-left:12px}
