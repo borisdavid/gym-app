@@ -290,3 +290,24 @@ test('équipe : où en est le partenaire', () => {
   b.sets = [4, 5, 6].map((k) => ({ x: 'b', w: 20, r: 9, at: k }));
   assert.equal(at(a.id).end, true);
 });
+
+test('partage : le programme arrive entier, avec de nouveaux identifiants', () => {
+  const p = L.newProgram('Force', 1), d = p.days[0];
+  for (const x of ['c-a', 'perso', 'c-b']) d.items.push(L.newItem(x));
+  L.setType(d.items[0], 'top'); d.items[0].drop = { n: 2, pct: 20, each: true }; d.items[1].note = 'Cran 4'; d.items[1].alts = ['c-z'];
+  L.pair(d.items, d.items[1], d.items[2]); p.share = 'ABCDEF';
+  const sent = L.toShare(p, (id) => ({ id, name: 'Nom ' + id, muscles: ['Dos'], updatedAt: 5 }));
+  assert.deepEqual(Object.keys(sent.exos), ['c-a', 'perso', 'c-z', 'c-b']); assert.equal(sent.exos.perso.updatedAt, undefined);
+  const got = L.fromShare(sent, 9), bare = (q) => q.days.map((x) => [x.name, x.items.map(({ id, duo, ...i }) => i)]);
+  assert.deepEqual(bare(got), bare(p)); assert.equal(got.order, 9); assert.equal(got.share, undefined);
+  const [a, b, c] = got.days[0].items;
+  assert.ok(!a.duo && b.duo && b.duo === c.duo && b.duo !== d.items[1].duo); assert.notEqual(b.id, d.items[1].id); assert.notEqual(got.id, p.id);
+});
+
+test('partage : ce qui vient d’un autre compte est nettoyé', () => {
+  for (const bad of [null, {}, { program: { days: 'x' } }, { program: { days: [] } }]) assert.equal(L.fromShare(bad, 1), null);
+  const g = L.fromShare({ program: { name: 5, days: [{ items: [null, { exId: '<b>' }, { exId: 'c-a', sets: 999, repMin: 20, repMax: 5, type: 'zzz', note: {}, duo: 'seul' }] }] } }, 1);
+  assert.equal(g.name, 'Programme partagé'); assert.equal(g.days[0].items.length, 1);
+  const i = g.days[0].items[0];
+  assert.deepEqual([i.sets, i.repMin, i.repMax, i.type, i.note, i.duo], [20, 20, 20, 'straight', '', undefined]);
+});
