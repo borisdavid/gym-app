@@ -90,7 +90,8 @@ label>input,label>textarea,label>select{margin-top:4px}
 .duo-tag{font-weight:600;font-size:14px}
 .exos .duo,.exolist .duo{display:grid;gap:8px}
 .late{display:block;font-size:14px;font-weight:600}
-.busy{margin-top:14px}.back{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.busy{margin-top:14px;gap:6px 10px}.busy span{width:100%}.busy button{flex:1}
+.back{margin-bottom:14px}
 .duo.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-bottom:16px}
 .duo.two .duo-tag{grid-column:1/-1}
 .duo.two b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
