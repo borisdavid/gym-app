@@ -24,25 +24,29 @@ const OUT = process.argv[2];
   // Reporté avant la première série, annulé, puis reporté pour de bon
   await has('h1', /Presse/); await shot('p1-machine-prise');
   await act('later'); await has('h1', /Hack/); await has('#toast', /Presse à cuisses : reporté/);
-  await act('undo'); await has('h1', /Presse/); await none('.back'); await act('later');
+  await has('#rest', /Trouve ta machine : Hack/); await act('undo'); await has('h1', /Presse/); await none('.back'); await has('#rest', /Trouve ta machine : Presse/);
+  // Échauffement commencé : il s'arrête avec le report, et n'est pas compté comme un repos dû
+  await act('rest-stop'); await has('#rest', /Échauffement/); await act('later'); await act('rest-stop'); await has('#rest', /Échauffement : Hack/);
   await has('.back', /Reporté : Presse à cuisses/); await shot('p2-reporte');
   await act('exos'); await has('dialog .late', /Reporté/); await shot('p3-liste'); await act('close');
 
   // Reporté après une série : elle reste, le repos continue
   await did(60); await none('.back'); await act('later'); await has('h1', /Curl/);
-  assert.equal(await p.locator('.back').count(), 2); assert.equal(await p.locator('#rest').isVisible(), true);
+  assert.equal(await p.locator('.back').count(), 2); await has('#rest', /Trouve ta machine : Curl/);
   await did(10); await p.reload(); await p.waitForSelector('.entry'); await did(10);
 
   // Bi-set interrompu : reporté entier, repris par l'exercice en retard
   await has('h1', /Rowing/); await did(50); await has('h1', /Squat/); await act('later'); await has('#toast', /Bi-set : reporté/);
   await has('h1', /Presse/); await act('open', ' >> text=Y revenir >> nth=-1'); await has('h1', /Squat/); await did(80);
   await has('h1', /Rowing/); await did(50); await did(80); await has('h1', /Presse/);
-  await did(100); await did(100); await has('h1', /Hack/); await has('.done', /60 kg/);
+  await did(100); await did(100); await has('h1', /Hack/); await has('.done', /60 kg/); await has('#rest', /Trouve ta machine : Hack/);
+  await act('rest-stop'); await has('#rest', /Repos : Hack/);
   await none('[data-act=later]'); await did(60); await has('section', /Bravo/); await none('.back');
   await act('finish'); await act('finish-ok'); await p.waitForSelector('text=soulevés'); await p.waitForTimeout(900);
   await p.waitForFunction(() => document.querySelector('#sync').dataset.state === 'Synchronisé');
   const [s] = await stored(uid, 'sessions');
   assert.deepEqual(s.items.map((i) => i.sets.length), [2, 2, 2, 2, 2]); assert.ok(s.items.every((i) => !i.later));
+  assert.equal(s.log.filter((e) => e.k === 'find' && e.i === s.items[1].id).length, 2, 'la machine est cherchée à nouveau au retour');
   assert.deepEqual(p.errors, []);
   console.log('Exercice reporté : OK');
   await browser.close(); server.close();
