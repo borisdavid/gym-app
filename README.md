@@ -40,6 +40,9 @@ En équipe, lieu et machines restent personnels.
 Bi-set : deux exercices portent le même identifiant `duo`, dans le programme comme dans la séance. Ils partagent leur nombre
 de séries et leur repos (`even`). Après une série, `after` dit où aller : l'autre exercice sans repos, puis repos.
 
+Exercice reporté : `later` sur l'exercice de séance (et sur l'autre du bi-set). `nextItem` ne le propose qu'après tous les
+autres, et une série faite l'efface. En équipe, chacun reporte pour soi ; les autres le voient seulement dans `members`.
+
 Étapes d'une séance : `log` note chaque passage (`find` machine, `warm` échauffement, `set` série, `rest` repos ou pause,
 `end` tout est fait), avec l'exercice (`i`, `x`) et le numéro de série (`n`). Une étape dure jusqu'à la suivante ; passé `until`,
 un échauffement ou un repos devient la série, sans geste. `times` en tire le bilan de l'historique. `warm` sur un exercice est
@@ -57,7 +60,7 @@ Mensurations et poids iront dans une nouvelle collection ; graphiques et conseil
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js && node test/plus-tard.js"   # Java 25 ou plus
 
 ## Mise en ligne
 

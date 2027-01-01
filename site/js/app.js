@@ -80,13 +80,13 @@
   const current = (s) => {
     const open = s.items.find((i) => i.id === ui.open);
     if (open) return open;
-    const i = s.items.find((x) => !L.isFull(x)), a = i && !L.openSet(i) && L.after(s.items, i);
-    return a && a.chain ? a.item : i || s.items[s.items.length - 1];
+    return L.nextItem(s.items) || s.items[s.items.length - 1];
   };
 
   const duo = (b, html, tag) => (b.length > 1 ? `<div class="duo"><p class="duo-tag">${tag}</p>${html}</div>` : html);
+  const late = (i) => i.later && !L.isFull(i);
   const exoButton = (i, it) => `<button data-act="open" data-i="${i.id}" ${i === it ? 'aria-current="true"' : ''}
-    aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}"><b>${esc(exo(i.exId).name)}</b>${plates(i.sets.length, i.target)}</button>`;
+    aria-label="${esc(exo(i.exId).name)}, ${i.sets.length} séries sur ${i.target}${late(i) ? ', reporté' : ''}"><b>${esc(exo(i.exId).name)}</b>${late(i) ? '<span class="late">Reporté</span>' : ''}${plates(i.sets.length, i.target)}</button>`;
   const exoList = (s, it) => L.blocks(s.items).map((b) => duo(b, b.map((i) => exoButton(i, it)).join(''), 'Bi-set')).join('') +
     '<button data-act="live-add">Ajouter un exercice</button>';
 
@@ -120,18 +120,25 @@
     const m = editing < 0 ? machine(it) : it.sets[editing].m, busy = editing < 0 && L.openSet(it);
     const other = (t) => [t.x !== it.exId ? exo(t.x).name : '', t.m && !L.alike(t.m, machine(it)) ? t.m : ''].filter(Boolean).join(', ');
     const next = L.after(s.items, it).item, mate = L.partner(s.items, it);
+    const calm = !full && editing < 0 && !L.openSet(it), fresh = full || (editing < 0 && !it.sets.length && !(mate && mate.sets.length));
+    // Entre deux exercices, un geste suffit pour revenir à celui qu'on a reporté.
+    const back = (fresh ? L.postponed(s.items, it) : []).filter((i) => !(full && i === next));
+    // Tant qu'on cherche la machine, ce choix passe avant la saisie.
+    const seeking = ui.rest && ui.rest.find && ui.rest.s === s.id, taken = calm ? `<div class="row busy"><span class="soft">Machine prise ?</span>${L.nextItem(s.items, it.id) ? '<button data-act="later">Faire plus tard</button>' : ''}<button data-act="swap">Remplacer</button></div>` : '';
     return `<section><button class="where" data-act="exos">Exercice ${s.items.indexOf(it) + 1} sur ${s.items.length}<span>Voir la liste</span></button>
+      ${back.map((i) => `<div class="row back"><span class="grow">Reporté : <b>${esc(exo(i.exId).name)}</b></span><button data-act="open" data-i="${i.id}">Y revenir</button></div>`).join('')}
       ${mate ? `<div class="duo two"><p class="duo-tag">Bi-set</p>${s.items.filter((i) => i === it || i === mate).map((i) => exoButton(i, it)).join('')}</div>` : ''}<h1>${esc(e.name)}</h1>${it.note ? `<p class="soft">${esc(it.note)}</p>` : ''}
       ${m ? `<button class="txt place" data-act="machine" ${busy ? 'disabled' : ''}><span class="soft">Machine :</span> ${esc(m)}</button>` : ''}
+      ${seeking ? taken : ''}
       ${it.sets.length ? `<div class="tags done" aria-label="Séries faites, touche pour corriger">${it.sets.map((t, k) =>
         `<button data-act="set-edit" data-k="${k}" aria-pressed="${k === editing}" aria-label="Corriger la série ${k + 1}, ${esc(L.fmtSet(t))}">${other(t) ? esc(other(t)) + ' : ' : ''}${esc(L.fmtSet(t))}</button>`).join('')}</div>` : ''}
       ${full ? `<div class="stack" style="margin-top:18px"><p class="target">${next ? 'Exercice terminé.' : 'Toutes tes séries sont faites. Bravo !'}</p>
         ${next ? `<button class="pri big" data-act="open" data-i="${next.id}">Suivant : ${esc(exo(next.exId).name)}</button>` : '<button class="pri big" data-act="finish">Terminer la séance</button>'}
         <button class="txt" data-act="extra">Encore une série</button></div>` : entry(s, it, editing, last)}
+      ${seeking ? '' : taken}
       <div class="row">${L.history(D.sessions, it.exId, s).length ? '<button class="txt" data-act="past">Voir toutes les séances</button>' : ''}
         ${m || busy || full ? '' : '<button class="txt" data-act="machine">Préciser la machine</button>'}
-        ${full || editing >= 0 || L.openSet(it) ? '' : `<button class="txt" data-act="swap">Machine prise ? Remplacer</button>
-        ${it.sets.length ? '' : '<button class="txt" data-act="live-del">Retirer</button>'}`}</div></section>`;
+        ${calm && !it.sets.length ? '<button class="txt" data-act="live-del">Retirer</button>' : ''}</div></section>`;
   };
 
   // Titre, objectif et consigne de la série à faire, selon son type.
@@ -498,7 +505,7 @@
   // L'exercice affiché change. Un repos en cours n'est pas coupé : on regarde peut-être seulement la suite.
   const goTo = (c, i) => {
     const p = L.phase(c, Date.now());
-    if (i && !L.isFull(i) && L.isNew(c.items, i) && !(p && (p.k === 'rest' || p.i === i.id))) seek(c, i);
+    if (i && !L.isFull(i) && (L.isNew(c.items, i) || i.later) && !(p && (p.k === 'rest' || p.i === i.id))) seek(c, i);
   };
   const unlock = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch { /* pas de son */ } };
   // Une séance commence là où la précédente s'est faite.
@@ -672,6 +679,7 @@
       }
       unlock();
       const c = copy(s), i = c.items.find((x) => x.id === it.id);
+      L.setLater(c.items, i, false);
       advance(s, c, i, L.record(i, { w, r, m: machine(it) }, Date.now()));
     },
     'set-stop': () => {
@@ -689,6 +697,28 @@
       openSheet(`<div class="row"><h2 class="grow">${esc(exo(x).name)}</h2><button data-act="close">Fermer</button></div>
         <div class="list">${L.history(D.sessions, x, s).map((h) => `<div><div class="grow"><b>${day(h.at)}</b> <span class="soft sm">${esc([h.name, h.s.place].filter(Boolean).join(', '))}</span>
           ${byMachine(h.sets)}</div></div>`).join('')}</div>`);
+    },
+    // Passe à la suite sans rien perdre ; le repos encore dû est gardé.
+    'later': () => {
+      const s = L.active(D.sessions), it = current(s), next = L.nextItem(s.items, it.id);
+      if (!next) return;
+      const show = (id, fn) => { ui.open = id; ui.edit = null; ui.draft = null; ui.extra = null; change('sessions', L.active(D.sessions), fn); scrollTo(0, 0); };
+      const flag = (c, on) => { const i = c.items.find((x) => x.id === it.id); if (i) L.setLater(c.items, i, on); };
+      const was = ui.rest, log = s.log || [];
+      show(next.id, (c) => {
+        flag(c, true);
+        // On cherche l'autre machine. Un échauffement interrompu n'est pas un repos dû.
+        seek(c, c.items.find((x) => x.id === next.id), was && was.warm ? 0 : undefined);
+      });
+      const seen = (L.active(D.sessions).log || []).length;
+      toast((L.partner(s.items, it) ? 'Bi-set' : exo(it.exId).name) + ' : reporté.', () => {
+        const now = L.active(D.sessions);
+        if (!now || now.id !== s.id) return;
+        // Rien fait entre-temps : le chrono reprend comme si de rien n'était.
+        const same = (now.log || []).length === seen;
+        if (same) ui.rest = was;
+        show(it.id, (c) => { flag(c, false); if (same) c.log = copy(log); else goTo(c, c.items.find((x) => x.id === it.id)); });
+      });
     },
     'place': () => {
       const s = L.active(D.sessions);
@@ -811,7 +841,7 @@
         if (r.find && r.left > now) return count(c, 'rest', i, (r.left - now) / 1000, r.left);
         ui.rest = null; L.startSet(c, i, now);
       }, true);
-      saveUi(); tick();
+      saveUi(); if (r.find) render(); tick();
     },
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b); });

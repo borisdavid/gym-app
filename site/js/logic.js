@@ -248,11 +248,23 @@
     id: uid(), name: t.name, note: '', order,
     days: t.days.map((d) => ({ id: uid(), name: d.name, items: d.items.map((i) => ({ ...i, alts: [...i.alts], id: uid() })) })),
   });
-  // Exercice à ouvrir une fois celui-ci terminé : le suivant pas fini, sinon un oublié plus haut.
+  // Exercice à ouvrir en quittant celui-ci (ou son bi-set) : le suivant pas fini, sinon un oublié plus haut.
+  // Un exercice reporté (later) ne revient qu'après tous les autres. Sans id : par où commencer.
   const nextItem = (items, id) => {
-    const k = items.findIndex((i) => i.id === id);
-    return [...items.slice(k + 1), ...items.slice(0, k)].find((i) => !isFull(i)) || null;
+    const k = items.findIndex((i) => i.id === id), mate = k < 0 ? null : partner(items, items[k]);
+    const left = [...items.slice(k + 1), ...items.slice(0, Math.max(0, k))].filter((i) => i !== mate && !isFull(i));
+    const i = left.find((x) => !x.later) || left[0];
+    return i ? turn(items, i) : null;
   };
+  // Un bi-set interrompu reprend par l'exercice qui a une série de retard.
+  const turn = (items, i) => {
+    const p = partner(items, i);
+    return p && !isFull(p) && !openSet(i) && (openSet(p) || p.sets.length < i.sets.length) ? p : i;
+  };
+  // Reporte un exercice (on) ou le reprend, avec l'autre exercice de son bi-set.
+  const setLater = (items, i, on) => { for (const x of [i, partner(items, i)]) if (x) { if (on) x.later = true; else delete x.later; } };
+  // Les exercices reportés à rappeler quand on est sur i, un par bi-set.
+  const postponed = (items, i) => blocks(items).filter((b) => !b.includes(i)).map((b) => b.find((x) => x.later && !isFull(x))).filter(Boolean).map((x) => turn(items, x));
   /* Bi-set : deux exercices qui portent le même duo, une série de chacun à la suite, le repos après les deux.
      Dans un programme, ils se suivent et partagent leur nombre de séries et leur repos. */
   const partner = (items, i) => (i.duo && items.find((x) => x !== i && x.duo === i.duo)) || null;
@@ -466,21 +478,22 @@
     return { session: news.length ? s : null, push, news };
   };
   // Ce que les autres voient de moi, et rien de plus : ni le lieu, ni les machines.
-  const toMate = (s, name) => ({ name, at: s.updatedAt || 0,
+  const toMate = (s, name) => ({ name, at: s.updatedAt || 0, later: s.items.filter((i) => i.later && !isFull(i)).map((i) => i.id),
     sets: JSON.parse(JSON.stringify(Object.fromEntries(s.items.filter((i) => i.sets.length).map((i) => [i.id, i.sets.map(({ m, ...t }) => t)])))) });
   // Où en est un partenaire : son exercice, ses séries faites, sa dernière série. here : celui que je regarde.
   const mateAt = (m, plan, here) => {
-    const items = planItems(plan).map((i) => ({ ...i, sets: ((m.sets || {})[i.id] || []).filter((t) => t && Number.isFinite(t.r)) }));
+    const later = Array.isArray(m.later) ? m.later : [];
+    const items = planItems(plan).map((i) => ({ ...i, later: later.includes(i.id), sets: ((m.sets || {})[i.id] || []).filter((t) => t && Number.isFinite(t.r)) }));
     const lastAt = (i) => Math.max(0, ...i.sets.map((t) => t.at || 0));
     const last = items.filter((i) => i.sets.length).sort((a, b) => lastAt(b) - lastAt(a))[0];
-    let i = !last ? items[0] : openSet(last) ? last : after(items, last).item;
+    let i = !last ? nextItem(items) : openSet(last) ? last : last.later ? nextItem(items, last.id) : after(items, last).item;
     const end = !i; if (end) i = last;
     // Tant que je suis sur l'exercice qu'il vient de finir, sa dernière série m'intéresse encore.
     if (last && here === last.id) i = last;
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { setLater, postponed, alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

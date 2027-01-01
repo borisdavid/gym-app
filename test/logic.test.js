@@ -372,6 +372,27 @@ test('myo-reps et AMRAP : en secondes, avec des décimales', () => {
   L.setUnit(i, ''); assert.deepEqual([i.mini, i.back.repMin, i.repMin], [8, 12, 5]);
   const t = L.toSessionItem(i); L.swapTo(t, 'q', 'm'); assert.equal(t.mini, 10); L.swapTo(t, 'p', ''); assert.equal(t.mini, 8);
 });
+test('exercice reporté : revient après tous les autres, bi-set compris', () => {
+  const of = (x, duo) => ({ ...L.toSessionItem({ ...L.newItem(x), sets: 2, duo }), id: x }), fill = (i) => { while (!L.isFull(i)) L.record(i, { w: 1, r: 8 }, 1); };
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => of(x)), items = [a, b, c, d], next = (i) => (L.nextItem(items, i && i.id) || {}).id;
+  assert.equal(next(), 'a');
+  L.setLater(items, b, true); fill(d); fill(a); assert.equal(next(a), 'c'); assert.equal(next(d), 'c', 'un oublié passe avant un reporté');
+  assert.deepEqual(L.postponed(items, c).map((i) => i.id), ['b']); assert.deepEqual(L.postponed(items, b), []);
+  L.setLater(items, c, true); assert.equal(next(c), 'b'); assert.equal(next(b), 'c', 'deux reportés alternent');
+  fill(c); assert.equal(next(b), undefined, 'plus rien d’autre à faire'); fill(b); assert.equal(next(), undefined);
+  // Bi-set interrompu après une série du premier
+  const [e, f, g] = [of('e', 'z'), of('f', 'z'), of('g')], bi = [e, f, g];
+  L.record(e, { w: 1, r: 8 }, 1); L.setLater(bi, f, true); assert.ok(e.later && f.later);
+  assert.equal(L.nextItem(bi, 'f').id, 'g'); assert.deepEqual(L.postponed(bi, g).map((i) => i.id), ['f'], 'reprend là où il en était');
+  fill(g); assert.equal(L.nextItem(bi, 'g').id, 'f'); L.setLater(bi, f, false); assert.ok(!e.later && !f.later);
+});
+test('exercice reporté : en équipe, les autres le voient sans que leur liste change', () => {
+  const { lui, plan } = equipe(), [a, b] = lui.items, at = () => L.mateAt(L.toMate(lui, 'Paul'), plan).id;
+  assert.equal(at(), a.id); L.setLater(lui.items, a, true); assert.equal(at(), b.id);
+  assert.equal(L.toPlan(a, 0).later, undefined);
+  L.setLater(lui.items, a, false); L.record(a, { w: 1, r: 8 }, 1); L.setLater(lui.items, a, true); assert.equal(at(), b.id);
+  assert.equal(L.mateAt({ ...L.toMate(lui, 'Paul'), later: 'x' }, plan).id, a.id);
+});
 
 test('deux machines ne mélangent ni leurs valeurs ni leur historique', () => {
   const on = (m, w, r) => ({ ...set('poulie', w, r), m }), now = (place, item) => ({ id: 'now', startedAt: 9, place, items: [item] });
