@@ -28,5 +28,12 @@
     now: () => firebase.firestore.FieldValue.serverTimestamp(),
     gone: () => firebase.firestore.FieldValue.delete(),
   };
-  root.GymCloud = { teams, ready: !!config, watch, signIn, signOut: () => GymNative.signOut().then(() => auth.signOut()), open };
+  // Programmes partagés par code. Sans réponse en 15 s, on considère qu'il n'y a pas de réseau.
+  const limit = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'deadline-exceeded' }), 15000))]);
+  const shares = {
+    set: (code, d) => limit(store.doc('shares/' + code).set({ ...d, id: code, by: auth.currentUser.uid, createdAt: teams.now() })),
+    get: (code) => limit(store.doc('shares/' + code).get({ source: 'server' })).then((s) => (s.exists ? s.data() : null)),
+    del: (code) => limit(store.doc('shares/' + code).delete()),
+  };
+  root.GymCloud = { teams, shares, ready: !!config, watch, signIn, signOut: () => GymNative.signOut().then(() => auth.signOut()), open };
 })(this);

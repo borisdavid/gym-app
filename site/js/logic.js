@@ -437,6 +437,32 @@
     ...(unitOf(e) && { unit: e.unit }) } : null);
   const planItems = (plan) => Object.values(plan || {}).filter((p) => p && !p.off).sort((a, b) => a.n - b.n).map(fromPlan).filter(Boolean);
 
+  /* Programme partagé par code : une copie figée du programme et de ses exercices, commentaires compris.
+     exo rend la fiche d'un exercice. */
+  const exosIn = (p) => [...new Set(p.days.flatMap((d) => d.items.flatMap((i) => [i.exId, ...i.alts])))];
+  const toShare = (p, exo) => JSON.parse(JSON.stringify({
+    program: { name: p.name, note: p.note, days: p.days.map((d) => ({ name: d.name, items: d.items.map(({ id, ...i }) => i) })) },
+    exos: Object.fromEntries(exosIn(p).map((id) => { const { name, muscles, step, unit } = exo(id); return [id, { id, name, muscles, step: step || 2.5, unit }]; })) }));
+  // Programme neuf à partir d'un partage, relu champ par champ ; null si inutilisable.
+  const fromShare = (d, order) => {
+    const src = (d && d.program) || {}, list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+    const text = (v, max, def = '') => (typeof v === 'string' ? v.slice(0, max) : def);
+    const days = list(src.days, 30).filter(Boolean).map((day) => {
+      const items = list(day.items, 60).map((i) => {
+        const c = i && fromPlan({ ...i, id: uid(), planned: i.exId, target: i.sets });
+        if (!c) return null;
+        const { planned, target, at, ...it } = c;
+        if (it.back) it.back.repMax = Math.max(it.back.repMin, it.back.repMax);
+        return { ...it, sets: hasTop(c) ? Math.max(2, target) : target, repMax: Math.max(c.repMin, c.repMax), note: text(i.note, 500) };
+      }).filter(Boolean);
+      for (const b of blocks(items)) {
+        if (b.length > 1) { b[0].duo = b[1].duo = uid(); even(items, b[0]); } else delete b[0].duo;
+      }
+      return { id: uid(), name: text(day.name, 80, 'Séance'), items };
+    });
+    return days.length ? { id: uid(), name: text(src.name, 80, 'Programme partagé'), note: text(src.note, 2000), order, days } : null;
+  };
+
   // Date un changement de la liste commune, toujours après le précédent.
   const touch = (i, now) => { i.at = Math.max(now, (i.at || 0) + 1); };
   const dropItem = (s, i, now) => {
@@ -493,7 +519,7 @@
     return i ? { id: i.id, exId: i.exId, n: i.sets.length, target: i.target, last: i.sets[i.sets.length - 1] || null, end } : null;
   };
 
-  const api = { setLater, postponed, alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
+  const api = { setLater, postponed, alike, readName, placesIn, machinesIn, machineOf, setMachine, setPlace, partner, blocks, even, unpair, pair, move, after, teamCode, readCode, toPlan, fromPlan, fromExo, exosIn, toShare, fromShare, planItems, touch, dropItem, backItem, teamMerge, toMate, mateAt, TYPES, typeOf, canDrop, hasTop, canAmrap, fixMini, UNITS, unitOf, count, reps, setUnit, swapTo, setType, span, summary, role, goal, openSet, isFull, record, closeSet, uid, esc, norm, parseNum, fmt, fmtRest, clock, elapsed, warmOf, isNew, mark, startSet, phase, times, fmtSet, done, active, lastPerf, history, prefill,
     newItem, newProgram, fromTemplate, nextItem, toSessionItem, newSession, nextDay, sortPrograms, stats, merge };
   if (typeof module !== 'undefined') module.exports = api; else root.GymLogic = api;
 })(this);

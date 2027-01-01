@@ -213,7 +213,7 @@
       : '<p class="empty soft">Aucun programme pour le moment. Un programme regroupe une ou plusieurs séances, par exemple Haut du corps et Jambes.</p>'}</div>`;
   };
 
-  const viewProgram = (p) => `<div class="wrap" style="padding-top:20px"><a href="#programmes" class="soft">Tous les programmes</a>
+  const viewProgram = (p) => `<div class="wrap" style="padding-top:20px"><div class="row"><a href="#programmes" class="soft grow">Tous les programmes</a><button data-act="share">Partager</button></div>
     <div class="stack" style="margin-top:12px"><label>Nom du programme<input class="name" id="p-name" data-f="p.name" value="${esc(p.name)}"></label>
     <details ${p.note ? 'open' : ''}><summary>Commentaire</summary><textarea id="p-note" data-f="p.note" rows="2" aria-label="Commentaire du programme">${esc(p.note)}</textarea></details></div>
     ${p.days.map((d, di) => `<section class="day" data-d="${di}"><div class="row"><label class="grow">Nom de la séance<input class="name" id="d-${d.id}" data-f="d.name" value="${esc(d.name)}"></label>
@@ -318,8 +318,8 @@
         <button class="txt" data-act="sess-del" data-s="${esc(s.id)}">Supprimer</button></div></div>`;
   };
 
-  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>${invited() ? 'On t’attend pour une séance' : 'Encore Une'}</h1>${barbell(8)}
-    <p class="soft">${invited() ? 'Connecte-toi pour la rejoindre. ' : ''}Ton carnet de musculation : prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
+  const viewLogin = () => `<section class="hero"><div class="wrap"><h1>${invited() ? 'On t’attend pour une séance' : offered() ? 'On t’a envoyé un programme' : 'Encore Une'}</h1>${barbell(8)}
+    <p class="soft">${invited() ? 'Connecte-toi pour la rejoindre. ' : offered() ? 'Connecte-toi pour le recevoir. ' : ''}Ton carnet de musculation : prépare tes programmes, note tes séries à la salle et retrouve tout sur ton téléphone et ton ordinateur.</p>
     ${C.ready ? '<div class="row gap"><button class="big" data-act="login">Continuer avec Google</button></div><p class="soft sm" style="margin-top:12px">Ton carnet est lié à ton compte. Les autres utilisateurs ne le voient pas.</p>'
       : '<p class="gap">La connexion n’est pas encore configurée.</p>'}</div></section>`;
 
@@ -327,12 +327,16 @@
   const route = () => decodeURIComponent(location.hash.slice(1)) || 'seance';
   let shown = '', later = false;
   const invited = () => (route().startsWith('rejoindre-') ? L.readCode(route().slice(10)) : null);
+  const offered = () => (route().startsWith('partage-') ? L.readCode(route().slice(8)) : null);
   const render = () => {
     later = false;
     $('#top').hidden = $('#tabs').hidden = $('#account').hidden = !me;
     if (!me) { main.innerHTML = known ? viewLogin() : ''; return; }
     if (invited() && S.ready()) {
       const c = invited(); history.replaceState(null, '', '#seance'); join(c);
+    }
+    if (offered() && S.ready()) {
+      const c = offered(); history.replaceState(null, '', '#programmes'); receive(c);
     }
     const r = route(), live = L.active(D.sessions);
     let html, tab = 'seance';
@@ -547,7 +551,47 @@
   const teamError = (e) => (e.code === 'unknown-code' ? 'Aucune séance avec ce code. Vérifie-le avec ton partenaire.'
     : e.code === 'permission-denied' ? 'Cette séance en équipe n’est pas accessible.'
       : 'Il faut du réseau pour se mettre en équipe. Réessaie dans un instant.');
-  const inviteLink = (code) => (N.on ? 'https://borisdavid.github.io/gym-app/' : location.origin + location.pathname) + '#rejoindre-' + code;
+  const link = (hash) => (N.on ? 'https://borisdavid.github.io/gym-app/' : location.origin + location.pathname) + '#' + hash;
+  const send = async (text, url, code) => {
+    if (navigator.share) return navigator.share({ text, url }).catch(() => {});
+    try { await navigator.clipboard.writeText(text + ' ' + url); sheet.close(); toast('Invitation copiée. Colle-la dans un message.'); }
+    catch { sheet.close(); toast('Copie impossible. Donne simplement le code ' + code + '.'); }
+  };
+
+  // Un programme partagé est une copie : ensuite, chacun modifie la sienne.
+  const shareError = (e) => (e.code === 'unknown-code' ? 'Aucun programme avec ce code. Vérifie-le avec la personne qui te l’a donné.'
+    : e.code === 'permission-denied' ? 'Le partage de programmes n’est pas encore activé.'
+      : 'Il faut du réseau pour partager un programme. Réessaie dans un instant.');
+  const online = () => { if (navigator.onLine === false) throw { code: 'unavailable' }; };
+  const publish = async (p) => {
+    online();
+    const d = L.toShare(p, exo), fresh = () => L.teamCode(crypto.getRandomValues(new Uint8Array(6)));
+    if (p.share) {
+      // Code venu de la sauvegarde d'un autre compte : il n'est pas à moi, j'en prends un neuf.
+      try { await C.shares.set(p.share, d); return p.share; } catch (e) { if (e.code !== 'permission-denied') throw e; }
+    }
+    const code = fresh(); await C.shares.set(code, d); return code;
+  };
+  const receive = async (code) => {
+    try {
+      online();
+      const mine = Object.values(D.programs).find((p) => p.share === code), d = mine ? null : await C.shares.get(code);
+      const p = mine || L.fromShare(d, Date.now());
+      if (!p) throw { code: 'unknown-code' };
+      const first = !Object.keys(D.programs).length;
+      if (!mine) {
+        for (const id of L.exosIn(p)) {
+          const e = !D.exercises[id] && !byId[id] && L.fromExo((d.exos || {})[id]);
+          if (e && e.id === id) S.put('exercises', e); else keep(id);
+        }
+        S.put('programs', p);
+      }
+      if (sheet.open) sheet.close();
+      location.hash = first ? 'seance' : 'programme-' + p.id; render();
+      if (mine) toast('Ce programme est déjà le tien.');
+      else toast('Programme ajouté : ' + p.name, () => { S.del('programs', p.id); if (!first) location.hash = 'programmes'; render(); });
+    } catch (e) { oops(shareError(e)); }
+  };
   const teamSheet = (s) => {
     const mates = T.mates();
     openSheet(`<div class="row"><h2 class="grow">Séance en équipe</h2><button data-act="close">Fermer</button></div>
@@ -585,6 +629,13 @@
     toast((mate ? 'Bi-set' : exo(i.exId).name) + ' : terminé.', () => { ui.open = i.id; ui.rest = null; ui.draft = null; S.put('sessions', copy(before)); render(); });
   };
   const relabel = () => { const b = $('[data-act=validate]'); if (b && +b.dataset.k < 0) b.textContent = sayDraft(); };
+  // Lit le code tapé dans la fenêtre ouverte, puis s'en sert.
+  const withCode = async (b, use) => {
+    const el = $('#t-code'), code = L.readCode(el.value);
+    el.classList.toggle('bad', !code);
+    if (!code) return;
+    b.disabled = true; await use(code); b.disabled = false;
+  };
   const acts = {
     'login': async (b) => {
       b.disabled = true;
@@ -625,10 +676,8 @@
       } catch (e) { b.disabled = false; toast(e.code === 'permission-denied' ? 'Les séances en équipe ne sont pas encore activées.' : teamError(e)); }
     },
     'team-send': async () => {
-      const { code } = L.active(D.sessions).team, text = 'Rejoins ma séance sur Encore Une avec le code ' + code + ' :';
-      if (navigator.share) return navigator.share({ text, url: inviteLink(code) }).catch(() => {});
-      try { await navigator.clipboard.writeText(text + ' ' + inviteLink(code)); sheet.close(); toast('Invitation copiée. Colle-la dans un message.'); }
-      catch { sheet.close(); toast('Copie impossible. Donne simplement le code ' + code + '.'); }
+      const { code } = L.active(D.sessions).team;
+      await send('Rejoins ma séance sur Encore Une avec le code ' + code + ' :', link('rejoindre-' + code), code);
     },
     'team-quit': () => {
       const s = L.active(D.sessions); sheet.close(); T.quit(s.team.code);
@@ -638,12 +687,7 @@
       <label style="margin-top:14px">Code affiché sur le téléphone de ton partenaire<input id="t-code" class="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <p id="t-err" role="alert"></p>
       <button class="pri big" data-act="join-ok" style="margin-top:14px">Rejoindre</button>`); $('#t-code').focus(); },
-    'join-ok': async (b) => {
-      const el = $('#t-code'), code = L.readCode(el.value);
-      el.classList.toggle('bad', !code);
-      if (!code) return;
-      b.disabled = true; await join(code); b.disabled = false;
-    },
+    'join-ok': (b) => withCode(b, join),
     'open': (b) => {
       const s = L.active(D.sessions), c = copy(s), n = (c.log || []).length;
       ui.open = b.dataset.i; ui.edit = null; ui.extra = null; if (sheet.open) sheet.close();
@@ -784,7 +828,35 @@
 
     'prog-new': () => openSheet(`<div class="row"><h2 class="grow">Quel rythme te convient ?</h2><button data-act="close">Fermer</button></div>
       ${TEMPLATES.map((t) => `<button class="pick" data-act="prog-tpl" data-t="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.when)}</span></button>`).join('')}
-      <button class="pick" data-act="prog-empty"><b>Composer le mien</b><span>Partir d'une page vide</span></button>`),
+      <button class="pick" data-act="prog-empty"><b>Composer le mien</b><span>Partir d'une page vide</span></button>
+      <button class="pick" data-act="code"><b>J’ai un code</b><span>Recevoir le programme de quelqu’un</span></button>`),
+    'code': () => { openSheet(`<div class="row"><h2 class="grow">Recevoir un programme</h2><button data-act="close">Fermer</button></div>
+      <label style="margin-top:14px">Code du programme<input id="t-code" class="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <p id="t-err" role="alert"></p>
+      <button class="pri big" data-act="code-ok" style="margin-top:14px">Ajouter à mes programmes</button>`); $('#t-code').focus(); },
+    'code-ok': (b) => withCode(b, receive),
+    'share': async (b) => {
+      const p = prog();
+      if (!L.exosIn(p).length) return toast('Ajoute d’abord un exercice à ce programme.');
+      b.disabled = true;
+      try {
+        const code = await publish(p), now = D.programs[p.id];
+        if (!now) return C.shares.del(code).catch(() => {});
+        if (now.share !== code) change('programs', now, (c) => { c.share = code; });
+        openSheet(`<div class="row"><h2 class="grow">Partager ce programme</h2><button data-act="close">Fermer</button></div>
+          <p class="soft" style="margin-top:10px">Dans Encore Une, l’autre personne ouvre « Programmes », touche « Nouveau programme », puis « J’ai un code » :</p>
+          <p class="code">${esc(code)}</p>
+          <button class="pri big" data-act="share-send" data-p="${esc(p.id)}">Envoyer le code</button>
+          <p class="soft sm" style="margin-top:14px">Elle reçoit sa propre copie, avec tes commentaires. Tes séances et tes charges restent privées. Si tu changes le programme, touche à nouveau « Partager » pour mettre le code à jour.</p>
+          <button class="txt" data-act="share-stop" data-p="${esc(p.id)}" style="margin-top:8px">Désactiver ce code</button>`);
+      } catch (e) { toast(shareError(e)); } finally { b.disabled = false; }
+    },
+    'share-send': (b) => { const { name, share } = D.programs[b.dataset.p]; return send(`Voici mon programme « ${name} » sur Encore Une, code ${share} :`, link('partage-' + share), share); },
+    'share-stop': async (b) => {
+      const p = D.programs[b.dataset.p]; b.disabled = true;
+      try { online(); await C.shares.del(p.share); } catch (e) { b.disabled = false; sheet.close(); return toast(shareError(e)); }
+      sheet.close(); change('programs', D.programs[p.id], (c) => { delete c.share; }); toast('Ce code ne marche plus.');
+    },
     'prog-tpl': (b) => {
       const p = L.fromTemplate(TEMPLATES.find((t) => t.id === b.dataset.t), Date.now());
       for (const d of p.days) for (const i of d.items) { keep(i.exId); i.alts.forEach(keep); }
@@ -795,11 +867,11 @@
     'prog-empty': () => { const p = L.newProgram('Mon programme', Date.now()); S.put('programs', p); sheet.close(); location.hash = 'programme-' + p.id; },
     'prog-copy': (b) => {
       const p = copy(D.programs[b.dataset.p]);
-      Object.assign(p, { id: L.uid(), name: p.name + ' (copie)', order: Date.now() });
+      Object.assign(p, { id: L.uid(), name: p.name + ' (copie)', order: Date.now() }); delete p.share;
       for (const d of p.days) { d.id = L.uid(); for (const i of d.items) i.id = L.uid(); }
       S.put('programs', p); location.hash = 'programme-' + p.id;
     },
-    'prog-del': () => { const p = prog(); S.del('programs', p.id); location.hash = 'programmes'; toast('Programme supprimé.', restore('programs', p)); },
+    'prog-del': () => { const p = prog(); if (p.share) C.shares.del(p.share).catch(() => {}); S.del('programs', p.id); location.hash = 'programmes'; toast('Programme supprimé.', restore('programs', p)); },
     'day-add': () => change('programs', prog(), (p) => p.days.push({ id: L.uid(), name: 'Séance ' + String.fromCharCode(65 + p.days.length % 26), items: [] })),
     'day-up': (b) => { const { d } = at(b); change('programs', prog(), (p) => swap(p.days, d, d - 1)); },
     'day-del': (b) => { const p = prog(), { d } = at(b); change('programs', p, (c) => c.days.splice(d, 1)); toast('Séance supprimée du programme.', restore('programs', p)); },
@@ -917,7 +989,7 @@
     sums(el, d);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.id === 't-code') return $('[data-act=join-ok]').click();
+    if (e.key === 'Enter' && e.target.id === 't-code') return $('[data-act=join-ok],[data-act=code-ok]').click();
     if (e.key === 'Enter' && e.target.id === 'n-name') return $('[data-act=name-ok]').click();
     if (e.key !== 'Enter' || e.target.dataset.f !== 'draft') return;
     e.preventDefault(); if (e.target.id === 'w') { $('#r').focus(); $('#r').select(); } else $('[data-act=validate]').click();

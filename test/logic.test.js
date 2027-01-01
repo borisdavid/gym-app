@@ -291,6 +291,27 @@ test('équipe : où en est le partenaire', () => {
   assert.equal(at(a.id).end, true);
 });
 
+test('partage : le programme arrive entier, avec de nouveaux identifiants', () => {
+  const p = L.newProgram('Force', 1), d = p.days[0];
+  for (const x of ['c-a', 'perso', 'c-b']) d.items.push(L.newItem(x));
+  L.setType(d.items[0], 'top'); d.items[0].drop = { n: 2, pct: 20, each: true }; d.items[1].note = 'Cran 4'; d.items[1].alts = ['c-z'];
+  L.pair(d.items, d.items[1], d.items[2]); p.share = 'ABCDEF';
+  const sent = L.toShare(p, (id) => ({ id, name: 'Nom ' + id, muscles: ['Dos'], updatedAt: 5 }));
+  assert.deepEqual(Object.keys(sent.exos), ['c-a', 'perso', 'c-z', 'c-b']); assert.equal(sent.exos.perso.updatedAt, undefined);
+  const got = L.fromShare(sent, 9), bare = (q) => q.days.map((x) => [x.name, x.items.map(({ id, duo, ...i }) => i)]);
+  assert.deepEqual(bare(got), bare(p)); assert.equal(got.order, 9); assert.equal(got.share, undefined);
+  const [a, b, c] = got.days[0].items;
+  assert.ok(!a.duo && b.duo && b.duo === c.duo && b.duo !== d.items[1].duo); assert.notEqual(b.id, d.items[1].id); assert.notEqual(got.id, p.id);
+});
+
+test('partage : ce qui vient d’un autre compte est nettoyé', () => {
+  for (const bad of [null, {}, { program: { days: 'x' } }, { program: { days: [] } }]) assert.equal(L.fromShare(bad, 1), null);
+  const g = L.fromShare({ program: { name: 5, days: [{ items: [null, { exId: '<b>' }, { exId: 'c-a', sets: 999, repMin: 20, repMax: 5, type: 'zzz', note: {}, duo: 'seul' }] }] } }, 1);
+  assert.equal(g.name, 'Programme partagé'); assert.equal(g.days[0].items.length, 1);
+  const i = g.days[0].items[0];
+  assert.deepEqual([i.sets, i.repMin, i.repMax, i.type, i.note, i.duo], [20, 20, 20, 'straight', '', undefined]);
+});
+
 test('unités : mètres ou secondes à la place des reps', () => {
   const i = L.newItem('p', 'm');
   assert.equal(L.summary(i), '3 × 20 à 40 m');
@@ -372,6 +393,17 @@ test('myo-reps et AMRAP : en secondes, avec des décimales', () => {
   L.setUnit(i, ''); assert.deepEqual([i.mini, i.back.repMin, i.repMin], [8, 12, 5]);
   const t = L.toSessionItem(i); L.swapTo(t, 'q', 'm'); assert.equal(t.mini, 10); L.swapTo(t, 'p', ''); assert.equal(t.mini, 8);
 });
+
+test('partage : unités, myo-reps et AMRAP arrivent intacts', () => {
+  const p = L.newProgram('Tout', 1), d = p.days[0];
+  const t = L.newItem('c-a'), m = L.newItem('porte', 'm'); L.setType(t, 'topmyo'); t.back.amrap = true; t.mini = 6; m.repMax = 400;
+  d.items.push(t, m, { ...L.newItem('c-b'), amrap: true, warm: 300 });
+  const sent = L.toShare(p, (id) => ({ id, name: id, muscles: [], step: 2.5, ...(id === 'porte' && { unit: 'm' }) }));
+  const bare = (q) => q.days[0].items.map(({ id, ...i }) => i);
+  assert.deepEqual(bare(L.fromShare(sent, 2)), bare(p)); assert.equal(L.fromExo(sent.exos.porte).unit, 'm');
+  sent.program.days[0].items[0].sets = 1; assert.equal(L.fromShare(sent, 2).days[0].items[0].sets, 2, 'la série de myo-reps reste');
+});
+
 test('exercice reporté : revient après tous les autres, bi-set compris', () => {
   const of = (x, duo) => ({ ...L.toSessionItem({ ...L.newItem(x), sets: 2, duo }), id: x }), fill = (i) => { while (!L.isFull(i)) L.record(i, { w: 1, r: 8 }, 1); };
   const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => of(x)), items = [a, b, c, d], next = (i) => (L.nextItem(items, i && i.id) || {}).id;

@@ -9,7 +9,7 @@ Appli web de musculation, sans étape de build : le dossier `site/` se sert tel 
 - `site/js/cloud.js` : connexion Google et Firestore, seul fichier lié à Firebase
 - `site/js/config.js` : projet Firebase (valeurs publiques)
 - `site/sw.js` : ouverture sans réseau. Tout nouveau fichier de `site/` doit être ajouté à sa liste `FILES`
-- `firestore.rules` : chacun n'accède qu'à son carnet, et aux séances en équipe dont il a le code. À publier dans la console Firebase après chaque modification
+- `firestore.rules` : chacun n'accède qu'à son carnet, aux séances en équipe et aux programmes partagés dont il a le code. À publier dans la console Firebase après chaque modification
 - `site/js/app.js` : écrans et actions
 
 ## Données
@@ -54,13 +54,17 @@ Séance en équipe : `teams/<code>` est le seul document partagé. Il porte la l
 un exercice vaut pour tous, sauf si on y a déjà noté des séries ; les commentaires ne sont pas partagés. Le code ouvre la
 séance pendant 12 heures, et le dernier qui termine efface le document. La séance finie garde les prénoms dans `with`.
 
+Programme partagé : `shares/<code>` porte une copie du programme (`toShare`), commentaires compris, sans séances ni charges.
+Le code reste noté dans le programme (`share`) : toucher à nouveau « Partager » met la même adresse à jour. Il marche jusqu'à
+ce que son auteur le désactive ou supprime le programme. Qui le reçoit obtient sa propre copie (`fromShare`), sans lien ensuite.
+
 Mensurations et poids iront dans une nouvelle collection ; graphiques et conseils se calculent depuis `sessions`.
 
 ## Tests
 
     node --test test/logic.test.js
     npm i --no-save playwright firebase-tools && npx playwright install chromium
-    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js && node test/plus-tard.js"   # Java 25 ou plus
+    npx firebase emulators:exec --project demo-gym "node test/e2e.js && node test/equipe.js && node test/lieu.js && node test/plus-tard.js && node test/partage.js"   # Java 25 ou plus
 
 ## Mise en ligne
 
