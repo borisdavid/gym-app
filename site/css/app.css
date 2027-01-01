@@ -161,7 +161,8 @@ dialog::backdrop{background:#0009}
   .exos{display:grid;gap:8px}.where{display:none}
   .entry{max-width:520px}
 }
-@media(max-width:400px){#tabs a{padding-inline:7px}}
+@media(max-width:400px){#tabs a{padding-inline:7px}
+  #rest .wrap{gap:8px}#rest button{padding-inline:10px}#rest b{font-size:30px}#rest .lbl{font-size:15px}}
 @media(prefers-reduced-motion:no-preference){#rest .bar i{transition:width .25s linear}.plates i{transition:background .2s}}
 /* téléphone : navigation sous le pouce, repos juste au-dessus */
 @media(max-width:759px){
